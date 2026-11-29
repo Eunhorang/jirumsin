@@ -44,12 +44,22 @@ function renderResult(a, status) {
   renderVerdict(a, true); renderOwn(a, true); renderReceipt(a); renderPsych(a); renderReasons(a);
   renderCurve(a); renderAlts(a); renderLetter(a); renderActions(a); renderFeedback(a);
   setStatus(status || 'local');
+  watchStatusHeight();
   const more = $('#sec-more');
   more.addEventListener('toggle', () => {
     moreOpen = more.open;
     // 접힌 동안에는 폭을 알 수 없어 어림한 폭으로 그렸으니, 펼칠 때 실제 폭으로 다시 그린다
     if (more.open && current === a) renderCurve(a);
   });
+}
+// '이전 결과' 안내는 화면 위에 붙어 따라온다. 초점 받은 요소가 그 밑에 가리지 않게 안내 높이를 CSS(scroll-padding-top)에 넘긴다.
+let statusRO = null;
+function watchStatusHeight() {
+  const st = $('#status');
+  if (statusRO) statusRO.disconnect();
+  if (!st || !window.ResizeObserver) return;
+  statusRO = new ResizeObserver(() => document.documentElement.style.setProperty('--status-h', `${Math.ceil(st.offsetHeight)}px`));
+  statusRO.observe(st);
 }
 // 접힌 구역 머리에 안에 무엇이 있는지 적는다. 통과 판정이면 '해 볼 것'은 '잘 사는 법'과 겹쳐서 뺀다.
 function syncMore(a) {

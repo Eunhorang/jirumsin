@@ -94,7 +94,10 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-bottom: 120px; }
+/* 초점이 화면 아래에 붙은 결정 바(휴대폰 약 124px) 뒤로 숨지 않게 아래 여백을 둔다 */
+html { -webkit-text-size-adjust: 100%; scroll-padding-bottom: 140px; }
+/* '이전 결과' 안내가 화면 위에 붙어 있으면 그 높이(render.js가 --status-h로 넘김)만큼 위 여백도 둔다 */
+html:has(.status[data-kind="stale"]) { scroll-padding-top: calc(var(--status-h, 110px) + 20px); }
 body {
   background: var(--ground);
   color: var(--ink);
