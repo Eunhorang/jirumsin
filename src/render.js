@@ -38,7 +38,7 @@ function renderResult(a, status) {
     <div class="buy-panel" id="buy-panel" hidden></div>
     <div class="again">
       <p>${a.example ? '내 것도 따져 볼까요?' : '다른 물건도 따져 볼까요?'} <span>신고서를 비우고 시급만 남겨 둘게요.</span></p>
-      <button class="btn" type="button" data-again>${a.example ? '내 것 따져 보기' : '다른 것 따져 보기'}</button>
+      <button class="btn" type="button" data-again>${a.example ? '내 것도 따져 보기' : '다른 것 따져 보기'}</button>
     </div>
     ${HAS_STATS && !a.example ? '<div class="feedback" id="feedback"></div>' : ''}`;
   renderVerdict(a, true); renderOwn(a, true); renderReceipt(a); renderPsych(a); renderReasons(a);
