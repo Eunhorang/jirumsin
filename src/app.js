@@ -1048,7 +1048,12 @@ function retireResult() {
   if (ai.ctl) ai.ctl.abort();
   if (ai.chatCtl) ai.chatCtl.abort();
   setStatus('stale');
-  $$('#actions [data-act="resist"], #actions [data-act="hold"], #actions [data-act="buy"], #actions select, #buy-panel button, #buy-panel input').forEach(el => { el.disabled = true; });
+  lockDecisions(a);
+}
+// 이전 결과의 결정 버튼·구매 점검·담판 입력을 끈다. render.js의 renderActions가 다시 그린 뒤에도 부른다.
+function lockDecisions(a) {
+  if (!a || !a.retired) return;
+  $$('#actions [data-act="resist"], #actions [data-act="hold"], #actions [data-act="buy"], #actions select, #buy-panel button, #buy-panel input, #chat-in, #chat-go').forEach(el => { el.disabled = true; });
   const panel = $('#buy-panel');
   if (panel) panel.hidden = true;
 }

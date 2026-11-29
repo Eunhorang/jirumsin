@@ -271,7 +271,7 @@ function chatRules(a) {
 }
 async function sendChat(a) {
   const box = $('#chat-in'), text = box.value.trim();
-  if (!text || ai.chatBusy || !ai.fn) return;
+  if (!text || ai.chatBusy || !ai.fn || a.retired || current !== a) return; // 새 신고서로 넘어간 이전 결과로는 담판을 새로 열지 않는다
   ai.turns.push({ role: 'user', content: text });
   box.value = '';
   const msgs = $('#msgs');
@@ -294,6 +294,6 @@ async function sendChat(a) {
   } finally {
     ai.chatBusy = false;
     const b = $('#chat-go');
-    if (b) b.disabled = false;
+    if (b) b.disabled = !!a.retired;
   }
 }
