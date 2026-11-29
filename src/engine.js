@@ -2,6 +2,11 @@
 /* ── 숫자·글자 도우미 ─────────────────────── */
 const WAGE_MIN = 10320;   // 2026년 최저임금(시간당)
 const RATE = 0.05;        // 기회비용 계산에 쓰는 연 수익률 가정
+// 앱 전체의 금액 한도: 분석, 저금통·보류 기록, 공유 링크, 백업이 모두 이 값을 쓴다.
+// 구독은 1년 치를 기록하므로 월 요금은 그 12분의 1까지다.
+const MAX_WON = 1e12;
+const priceLimit = type => (type === 'sub' ? Math.floor(MAX_WON / 12) : MAX_WON);
+const USES_MAX = 30;      // 구독의 월 이용 횟수 상한(영수증 슬라이더와 공유 링크가 같이 쓴다)
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -156,7 +161,7 @@ function costParams(m) {
 function computeMoney(a) {
   const c = a.cost, inp = a.input, wage = inp.wage || WAGE_MIN, m = { wage };
   if (a.type === 'sub') {
-    const M = a.price, usesM = clamp(Math.round(inp.usesM || c.usesM || 8), 1, 60);
+    const M = a.price, usesM = clamp(Math.round(inp.usesM || c.usesM || 8), 1, USES_MAX);
     Object.assign(m, { M, usesM, y1: M * 12, y5: M * 60, y10: M * 120, perUse: M / usesM, base: M * 12,
       fvSub: M * ((Math.pow(1 + RATE / 12, 120) - 1) / (RATE / 12)) });
     m.hours = m.y1 / wage;

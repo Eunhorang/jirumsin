@@ -36,10 +36,11 @@ function cleanList(v, kind) {
 }
 function cleanGoal(g) {
   if (!g || typeof g !== 'object') return null;
-  const name = cleanStr(g.name, 30), amount = Math.round(cleanNum(g.amount, 0, 1e13) ?? 0);
+  const name = cleanStr(g.name, 30), amount = Math.round(cleanNum(g.amount, 0, MAX_WON) ?? 0);
   return name && amount > 0 ? { name, amount } : null;
 }
-const cleanState = s => ({ jar: cleanList(s.jar, 'jar'), bought: cleanList(s.bought, 'bought'), wait: cleanList(s.wait, 'wait'), goal: cleanGoal(s.goal) });
+const cleanDone = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string' && ID_RE.test(x)))] : [];
+const cleanState = s => ({ jar: cleanList(s.jar, 'jar'), bought: cleanList(s.bought, 'bought'), wait: cleanList(s.wait, 'wait'), goal: cleanGoal(s.goal), done: cleanDone(s.done) });
 function loadState() {
   let raw = null;
   try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return emptyState(); }
@@ -176,7 +177,8 @@ const priceBand = won => won < 3e4 ? 'under3' : won < 1e5 ? '3to10' : won < 5e5 
 /* ── 결과 공유 링크 ─────────────────────────
    받은 사람이 링크를 열면 같은 신고서로 바로 분석이 나오게, 입력을 주소의 # 뒤(#s=)에 짧게 담는다.
    # 뒤는 브라우저가 서버로 보내지 않는다. 받는 쪽에서는 Umami 스크립트(defer)가 주소를 읽기 전에 지운다.
-   2판 [2, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유(0/1), 보낸 쪽 충동 지수, 월 이용 횟수(구독, 0=기본), 차이 원인]
+   2판 [2, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유(0/1), 보낸 쪽 충동 지수, 월 이용 횟수(구독 1~USES_MAX, 0=기본), 차이 원인]
+   금액은 앱 전체 한도(MAX_WON, 구독은 1년 치 기준)를 넘으면 열지 않고 그 이유를 알린다.
    1판 [1, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유, 충동 지수]도 계속 연다(이미 퍼진 링크).
    담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다.
    차이 원인: 'w' 보낸 쪽 시급 때문에 점수가 달랐음 · 'c' Claude 정밀 분석이 반영된 결과 · '' 없음 */
@@ -193,7 +195,7 @@ const b64u = {
 const SHARE_PRICE = {
   enc: won => (won && won > 0 ? Math.round(won) : 0),
   // 판마다 읽는 법. 잘못된 값이면 undefined, 미입력이면 null
-  dec: (v, ver) => (Number.isInteger(v) && v >= 0 && v <= 1e13 ? (v || null) : undefined),
+  dec: (v, ver) => (Number.isInteger(v) && v >= 0 ? (v || null) : undefined),
 };
 function shareCode(a) {
   const inp = a.input, usedAI = Object.values(a.ai || {}).some(Boolean);
@@ -203,7 +205,7 @@ function shareCode(a) {
   const type = usedAI && a.type !== classify(inp.item, inp.type || 'auto').type ? a.type : inp.type || 'auto';
   let why = usedAI ? 'c' : '';
   if (!why && (inp.wage || WAGE_MIN) !== WAGE_MIN && analyzeLocal({ ...inp, wage: WAGE_MIN }).score !== a.score) why = 'w';
-  const uses = a.type === 'sub' && inp.usesM ? clamp(Math.round(inp.usesM), 1, 60) : 0;
+  const uses = a.type === 'sub' && inp.usesM ? clamp(Math.round(inp.usesM), 1, USES_MAX) : 0;
   return b64u.enc(JSON.stringify([2, inp.item.slice(0, 60), SHARE_PRICE.enc(price), type, r, inp.since || 'days', inp.similar ? 1 : 0, a.score, uses, why]));
 }
 const shareLink = a => `${APP_URL}?utm_source=result_link#s=${shareCode(a)}`;
@@ -224,11 +226,13 @@ function readShareCode(code) {
     if (v[7] !== null && !(Number.isInteger(v[7]) && v[7] >= 0 && v[7] <= 100)) return null;
     let usesM = null, why = '';
     if (ver === 2) {
-      if (!(Number.isInteger(v[8]) && v[8] >= 0 && v[8] <= 60) || !['', 'c', 'w'].includes(v[9])) return null;
+      if (!(Number.isInteger(v[8]) && v[8] >= 0 && v[8] <= USES_MAX) || !['', 'c', 'w'].includes(v[9])) return null;
       usesM = v[8] || null; why = v[9];
     }
     const reasons = [...new Set([...v[4]].map(ch => SHARE_R[parseInt(ch, 36)]))];
-    return { item, price, type, reasons, since, similar: v[6] === 1, score: v[7], usesM, why };
+    // 형식은 맞지만 금액이 앱 한도를 넘는 링크(예: 한도가 생기기 전의 1판)는 이유를 따로 알린다
+    if (price && price > priceLimit(classify(item, type).type)) return { bad: true, why: 'amount' };
+    return { ver, item, price, type, reasons, since, similar: v[6] === 1, score: v[7], usesM, why };
   } catch (e) { return null; }
 }
 const SHARED = (() => {
@@ -330,6 +334,16 @@ function syncTypeUI() {
 }
 // 사전에 있는 물건인데 적은 금액이 보통 가격의 10배를 넘거나 10분의 1도 안 되면, 0을 잘못 누르지 않았는지 분석 전에 한 번 묻는다
 function checkPrice(inp) {
+  // 앱 전체 금액 한도(MAX_WON)를 넘으면 분석하지 않고 그 자리에서 알린다. 다시 눌러도 넘어가지 않는다.
+  const lim = inp.price ? priceLimit(classify(inp.item, inp.type).type) : 0;
+  if (inp.price && inp.price > lim) {
+    const hint = $('#price-hint');
+    hint.textContent = lim < MAX_WON ? `구독은 1년 치가 1조 원을 넘지 않게, 월 ${krw(lim)}까지 적을 수 있어요.` : '금액은 1조 원까지 적을 수 있어요. 금액을 줄여서 다시 적어 주세요.';
+    hint.classList.add('is-check');
+    priceOk = null;
+    $('#price').focus();
+    return false;
+  }
   if (!inp.price || inp.price === priceOk) return true;
   const m = classify(inp.item, inp.type), e = m.entry;
   if (m.type === 'invest') return true;
@@ -851,6 +865,7 @@ function start() {
     const a = current, act = b.dataset.act;
     // 신고서를 비운 뒤의 이전 결과로는 새로 기록하지 않는다(되돌리기·복사·이미지는 그대로 된다)
     if (a.retired && ['resist', 'hold', 'buy', 'bought'].includes(act)) { toast('새 신고서를 쓰는 중이에요. 이 결과로 기록하려면 다시 분석해 주세요.'); return; }
+    if (['resist', 'hold', 'bought'].includes(act) && saveAmount(a) > MAX_WON) { toast('1조 원이 넘는 금액은 저금통과 보류함에 기록할 수 없어요.'); return; }
     if (act === 'resist' || act === 'hold' || act === 'bought') track('decide', { action: act });
     else if (act === 'copy' || act === 'card') track('share', { how: act });
     else if (act === 'mine') track('shared_mine');
@@ -971,12 +986,16 @@ function start() {
 }
 // 받은 공유 링크로 분석을 그린다. 보낸 사람의 시급은 없으니 최저임금으로 계산하고, 결정 기록·통계의 '분석'으로는 세지 않는다.
 function openShared(x) {
-  if (!x || x.bad) { setTimeout(() => toast('공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.'), 300); return false; }
+  if (!x || x.bad) {
+    const msg = x && x.why === 'amount' ? '링크에 담긴 금액이 앱이 계산할 수 있는 한도(1조 원)를 넘어서 열 수 없어요.' : '공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.';
+    setTimeout(() => toast(msg), 300);
+    return false;
+  }
   fillForm(x, 'link');
   const inp = { item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN };
   if (x.usesM) inp.usesM = x.usesM;
   const a = analyzeLocal(inp);
-  a.example = true; a.shared = { score: x.score, why: x.why };
+  a.example = true; a.shared = { score: x.score, why: x.why, ver: x.ver };
   renderResult(a, 'shared');
   track('open_shared', { cat: a.type, item: a.entryId || 'other', verdict: a.level.key });
   return true;
