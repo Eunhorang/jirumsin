@@ -24,7 +24,8 @@ function cleanList(v, kind) {
     const at = cleanNum(x.at, T0, now + 864e5) ?? now, amount = Math.round(cleanNum(x.amount, 0, MAX_WON) ?? 0);
     // id가 없는 옛 기록은 내용으로 id를 만든다. 같은 백업을 두 번 가져와도 같은 id가 되어 늘지 않는다.
     let id = cleanStr(x.id, 40).replace(/[^0-9a-z_-]/gi, '') || 'r' + hash(`${kind}|${name}|${amount}|${at}|${x.until}`).toString(36);
-    if (seen.has(id)) { let k = 2; while (seen.has(`${id}-${k}`)) k++; id = `${id}-${k}`; }
+    // 같은 목록 안의 중복 id는 끝에 번호를 붙여 고치되, 고친 id도 40자 한도를 지킨다(다시 가져올 때 버려지지 않게)
+    if (seen.has(id)) { let k = 2, f; while (seen.has(f = id.slice(0, 40 - String(k).length - 1) + '-' + k)) k++; id = f; }
     seen.add(id);
     const r = { id, name, amount, at };
     if (kind === 'wait') {
@@ -843,6 +844,7 @@ function onJarSubmit(ev) {
   ev.preventDefault();
   const name = $('#goal-name').value.trim(), amount = digits($('#goal-amt').value);
   if (!name || !amount) { toast('목표 이름과 금액을 모두 적어 주세요.'); return; }
+  if (amount > MAX_WON) { toast('목표 금액은 1조 원까지 정할 수 있어요.'); $('#goal-amt').focus(); return; }
   state.goal = { name, amount };
   track('jar_goal_set');
   goalEditing = false;

@@ -117,7 +117,9 @@ function applyAI(a, o) {
   switch (o.k) {
     case 'meta': {
       let changed = false;
-      const retype = a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type;
+      let retype = a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type;
+      // 사용자가 적은 금액이 새 종류의 금액 한도(구독은 1년 치 1조 원)를 넘으면 종류를 바꾸지 않는다
+      if (retype && a.priceSource === 'user' && a.price > priceLimit(o.type)) retype = false;
       // Claude가 준 가격도 앱 전체 금액 한도(구독은 1년 치 기준) 안에서만 쓴다
       const p = numIn(o.price, 100, priceLimit(retype ? o.type : a.type));
       if (a.priceSource !== 'user' && p) { a.price = p; a.priceSource = 'ai'; changed = true; }
