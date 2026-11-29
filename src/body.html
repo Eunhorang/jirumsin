@@ -26,7 +26,10 @@
         <h2 id="slip-title">지름 신고서</h2>
         <p>솔직하게 적을수록 정확해져요.</p>
       </div>
-      <form class="form" id="form" novalidate>
+      <noscript><p class="hint is-check noscript-note" role="note" style="margin-bottom:16px">이 앱은 자바스크립트가 켜져 있어야 동작해요. 브라우저 설정에서 자바스크립트를 켠 뒤 다시 열어 주세요. 꺼져 있는 동안 적은 내용은 어디에도 보내지 않아요.</p></noscript>
+      <!-- method="dialog": 스크립트가 꺼졌거나 아직 준비되지 않았을 때 제출해도 품목·가격이 주소(GET)에 실려 서버로 가지 않는다.
+           dialog 밖의 폼이라 아무 데도 보내지 않고, submit 이벤트는 그대로 일어나 app.js가 분석을 처리한다. -->
+      <form class="form" id="form" method="dialog" novalidate>
         <div class="field">
           <label for="item">무엇을 사고 싶나요?</label>
           <input class="input input-item" id="item" name="item" type="text" autocomplete="off" maxlength="60" placeholder="예: 아이폰, 넷플릭스, 롤렉스, 테슬라 주식">
