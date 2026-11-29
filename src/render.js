@@ -9,29 +9,69 @@ const saveAmount = a => a.type === 'sub' ? a.money.y1 : a.money.base;
 const buyingWell = a => a.level.key === 'ok' && a.type !== 'invest';
 const reasonList = a => buyingWell(a) ? buyWell(a) : a.reasons;
 const NEG_VERB = { sub: '구독하지 않아요', invest: '갖고 있지 않아요', exp: '하지 않아요' };
+// '더 따져 보기'를 한 번 열면 다음 분석에서도 열어 둔다(이 화면을 연 동안만)
+let moreOpen = false;
 
 function renderResult(a, status) {
   current = a;
+  // 결제 직전에 볼 것(판정·영수증·보유율·이유)은 펼쳐 두고, 심리·그래프·대안·편지는 '더 따져 보기'에 접어 둔다.
+  // 휴대폰에서는 판정 다음에 영수증이 와서 첫 두 화면 안에 판정·영수증·결정 바가 다 보인다.
   $('#result').innerHTML = `
     <div class="status" id="status" role="status"></div>
     <div class="rgrid">
       <div class="a-verdict" id="sec-verdict"></div>
-      <div class="a-own" id="sec-own"></div>
       <section class="a-receipt" id="sec-receipt" aria-label="진짜 비용"></section>
-      <section class="a-psych sec" id="sec-psych"></section>
+      <div class="a-own" id="sec-own"></div>
       <section class="a-reasons sec" id="sec-reasons"></section>
-      <section class="a-curve sec" id="sec-curve"></section>
-      <section class="a-alts sec" id="sec-alts"></section>
-      <section class="a-letter sec" id="sec-letter"></section>
+      <details class="a-more more" id="sec-more"${moreOpen ? ' open' : ''}>
+        <summary><span class="more-h">더 따져 보기</span><span class="more-sub" id="more-sub"></span></summary>
+        <div class="more-body">
+          <section class="sec" id="sec-psych"></section>
+          <section class="sec" id="sec-curve"></section>
+          <section class="sec" id="sec-alts"></section>
+          <section class="sec" id="sec-letter"></section>
+        </div>
+      </details>
       <section class="a-chat sec" id="sec-chat" hidden></section>
     </div>
     <div class="actions" id="actions"></div>
     <div class="buy-panel" id="buy-panel" hidden></div>
+    <div class="again">
+      <p>${a.example ? '내 것도 따져 볼까요?' : '다른 물건도 따져 볼까요?'} <span>신고서를 비우고 시급만 남겨 둘게요.</span></p>
+      <button class="btn" type="button" data-again>${a.example ? '내 것 따져 보기' : '다른 것 따져 보기'}</button>
+    </div>
     ${HAS_STATS && !a.example ? '<div class="feedback" id="feedback"></div>' : ''}`;
   renderVerdict(a, true); renderOwn(a, true); renderReceipt(a); renderPsych(a); renderReasons(a);
   renderCurve(a); renderAlts(a); renderLetter(a); renderActions(a); renderFeedback(a);
   setStatus(status || 'local');
+  const more = $('#sec-more');
+  more.addEventListener('toggle', () => {
+    moreOpen = more.open;
+    // 접힌 동안에는 폭을 알 수 없어 어림한 폭으로 그렸으니, 펼칠 때 실제 폭으로 다시 그린다
+    if (more.open && current === a) renderCurve(a);
+  });
 }
+// 접힌 구역 머리에 안에 무엇이 있는지 적는다. 통과 판정이면 '해 볼 것'은 '잘 사는 법'과 겹쳐서 뺀다.
+function syncMore(a) {
+  const sub = $('#more-sub'), alts = $('#sec-alts');
+  if (!sub || current !== a) return;
+  const skipAlts = buyingWell(a);
+  if (alts) alts.hidden = skipAlts;
+  sub.textContent = ['구매 심리', a.type === 'invest' ? '손실 회복 표' : '설렘 유통기한', skipAlts ? '' : '사기 전에 해 볼 것', '1년 뒤의 편지'].filter(Boolean).join(' · ');
+}
+// 다른 물건을 따지러 신고서로 돌아간다. 앞 물건의 가격·이유가 남아 엉뚱한 분석이 나오지 않게 비우고, 사람마다 같은 시급만 남긴다.
+function newSlip() {
+  const f = $('#form'), wage = $('#wage').value, aiBox = $('#ai-on'), aiChecked = aiBox && aiBox.checked;
+  f.reset();
+  $('#wage').value = wage;
+  if (aiBox) aiBox.checked = aiChecked;
+  $('#ex-note').hidden = true;
+  // 신고서의 input 처리(오류·가격 확인 풀기, 종류 안내 맞추기, 아래 결과에 '이전 결과' 표시)를 그대로 태운다
+  $('#item').dispatchEvent(new Event('input', { bubbles: true }));
+  $('.slip').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+  $('#item').focus({ preventScroll: true });
+}
+document.addEventListener('click', ev => { if (ev.target.closest('[data-again]')) newSlip(); });
 function flash(id) {
   const el = document.getElementById(id);
   if (!el || reduceMotion()) return;
@@ -57,6 +97,7 @@ function renderVerdict(a, hit) {
   </div>`;
   // Claude 분석이 판정을 다시 그려도 읽던 자리를 잃지 않게 한다
   if (refocus) $('#sec-verdict h2').focus({ preventScroll: true });
+  syncMore(a);
 }
 
 function ownSentence(a) {
@@ -115,7 +156,8 @@ function drawCrowd(a, animate) {
   if (!cv || !a) return;
   const p = a.own.pct, scale = crowdScale(p);
   const w = cv.parentElement.clientWidth || 600;
-  const cols = scale === 100 ? 20 : scale === 1000 ? 50 : (w < 520 ? 100 : 125);
+  // 만 명 그림은 휴대폰에서도 125줄로 그려 정사각형(약 340px) 대신 낮은 띠로 둔다
+  const cols = scale === 100 ? 20 : scale === 1000 ? 50 : 125;
   const cell = w / cols, h = Math.ceil((scale / cols) * cell);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
@@ -170,7 +212,7 @@ function swapTiles(amount) {
 function swapHTML(amount, head) {
   const tiles = swapTiles(amount);
   if (!tiles.length) return '';
-  return `<div><p class="swap-h">${esc(head)}</p>
+  return `<div><h3 class="swap-h">${esc(head)}</h3>
     <div class="swap">${tiles.map(t => `<div><b class="num">${comma(t.c)}<small>${esc(t.u)}</small></b><span>${esc(t.n)}</span></div>`).join('')}</div>
     <p class="swap-note">2026년 대략적인 가격 기준이에요.</p></div>`;
 }
@@ -233,7 +275,7 @@ function renderReceipt(a) {
       <div class="barcode">${barcode(a.name)}</div>
       <p class="rc-foot">이 영수증은 결제되지 않았습니다.<br><b>참으면 ${krw(saveAmount(a))}을 지켜요.</b></p>
     </div>
-    <button class="btn rc-share" type="button" data-act="card">영수증 이미지로 저장·공유</button>
+    <div class="rc-btns"><button class="btn rc-share" type="button" data-act="card">영수증 이미지로 저장·공유</button><button class="btn btn-ghost" type="button" data-act="copy">결과 글로 복사</button></div>
     ${swapHTML(a.type === 'sub' ? m.y1 : m.base, a.type === 'sub' ? '1년 구독료면' : '이 돈이면')}`;
   const r = $('#uses-m');
   if (r) r.addEventListener('input', () => {
@@ -300,11 +342,12 @@ function renderCurve(a) {
   const t = a.cost.thrill;
   const note = a.type === 'exp' ? '경험은 물건보다 만족이 오래가는 편이에요. 다만 할부라면 설렘이 끝난 뒤에도 결제는 계속돼요.'
     : a.type === 'sub' ? '구독은 처음 며칠 몰아 쓰고 나면 손이 덜 가기 쉬워요. 그래도 결제는 매달 똑같이 나가요.'
-    : `새것의 기쁨은 보통 몇 주 안에 익숙해져요. ${t}일쯤 지나면 이 물건은 '원래 있던 물건'이 돼요.`;
-  const W = clamp(Math.round(el.clientWidth || innerWidth - 32), 320, 640); // 다른 탭이 열려 있어 폭이 0이면 화면 폭으로 어림한다
+    : '새것의 기쁨은 보통 몇 주 안에 익숙해져요. 설렘 유통기한이 지나면 이 물건은 \'원래 있던 물건\'이 돼요.';
+  const W = clamp(Math.round(el.clientWidth || innerWidth - 32), 320, 640); // 다른 탭이 열려 있거나 '더 따져 보기'가 접혀 있어 폭이 0이면 화면 폭으로 어림한다
   el.innerHTML = `<div class="sec-h"><h3>설렘 유통기한</h3>${srcBadge(a, 'cost')}</div><div class="curve">${curveSVG(t, W)}</div><p class="curve-note">${esc(note)}</p>`;
 }
 function renderAlts(a) {
+  syncMore(a);
   $('#sec-alts').innerHTML = `
     <div class="sec-h"><h3>사기 전에 해 볼 것</h3>${srcBadge(a, 'alts')}</div>
     <div class="alts">${a.alts.map(x => `<div class="alt"><b>${esc(x.t)}</b><p>${esc(x.d)}</p></div>`).join('')}</div>`;
@@ -330,15 +373,14 @@ function renderActions(a) {
   bar.innerHTML = d ? `
     <p class="grow"><b>${esc(a.name)}</b> · ${esc(d.msg)}</p>
     <button class="btn" type="button" data-go="${d.go}">${d.go === 'wait' ? '보류함 보기' : '저금통 보기'}</button>
-    ${d.closed ? '' : '<button class="btn btn-ghost" type="button" data-act="undo">되돌리기</button>'}
-    <button class="btn btn-ghost" type="button" data-act="copy">결과 복사</button>` : `
+    <button class="btn" type="button" data-again>다른 것 따져 보기</button>
+    ${d.closed ? '' : '<button class="btn btn-ghost" type="button" data-act="undo">되돌리기</button>'}` : `
     <p class="grow"><b>${esc(a.name)}</b>, 어떻게 할까요?</p>
     <button class="btn btn-save" type="button" data-act="resist">참았어요 · ${a.type === 'sub' ? '1년 치 ' : ''}${krw(saveAmount(a))} 저금</button>
     <div class="hold"><label class="sr-only" for="hold-dur">보류 기간</label>
       <select id="hold-dur"><option value="24">24시간</option><option value="72" selected>72시간</option><option value="168">7일</option><option value="720">30일</option></select>
       <button class="btn" type="button" data-act="hold">보류함에 넣기</button></div>
-    <button class="btn ${ok ? 'btn-save' : 'btn-ghost'}" type="button" data-act="buy">${ok ? '사기로 했어요' : '그래도 살래요'}</button>
-    <button class="btn btn-ghost" type="button" data-act="copy">결과 복사</button>`;
+    <button class="btn ${ok ? 'btn-save' : 'btn-ghost'}" type="button" data-act="buy">${ok ? '사기로 했어요' : '그래도 살래요'}</button>`;
   const checks = BUY_CHECKS[a.type] || BUY_CHECKS.other;
   const panel = $('#buy-panel');
   panel.hidden = true;
