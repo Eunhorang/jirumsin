@@ -8,7 +8,9 @@ function initAI() {
   Promise.resolve(use).catch(() => null).then(fn => {
     ai.fn = typeof fn === 'function' ? fn : null;
     updateAIControls();
-    if (current && $('#status') && /기본 추정|통계/.test($('#status').textContent)) setStatus(current.example ? 'example' : 'local');
+    // Claude를 쓸 수 있는지 알게 되면 기본 안내(local·example)만 다시 쓴다. 친구 결과·이전 결과 안내는 그대로 둔다.
+    const st = $('#status');
+    if (current && st && ['local', 'example'].includes(st.dataset.kind)) setStatus(current.example ? 'example' : 'local');
   });
 }
 const aiOn = () => !!ai.fn && !ai.blocked && !!$('#ai-on') && $('#ai-on').checked;
@@ -33,14 +35,22 @@ function setStatus(kind, info, retry) {
     'ai-off': '<span class="grow">Claude를 쓸 수 없어서 기본 추정으로 보여 드려요.</span>',
     'ai-empty': '<span class="grow">Claude의 답을 읽지 못해서 기본 추정으로 보여 드려요.</span><button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>',
     'ai-error': `<span class="grow">${esc(info)}</span>${retry ? '<button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>' : ''}`,
-    // 받은 공유 링크로 연 결과. 시급은 링크에 없어서 노동 시간이 보낸 사람 화면과 다를 수 있다.
-    shared: `<span class="flag">친구 결과</span><span class="grow">친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.${a.shared && a.shared.score != null && a.shared.score !== a.score ? ` 그래서 충동 지수가 친구 화면(${a.shared.score}점)과 조금 달라요.` : ''}</span><button class="btn btn-sm" type="button" data-act="mine">내 것도 따져 보기</button>`,
+    // 받은 공유 링크로 연 결과. 시급과 Claude 분석은 링크에 없으니, 점수가 다르면 보낸 쪽이 알려 준 실제 원인으로 설명한다.
+    shared: `<span class="flag">친구 결과</span><span class="grow">${sharedNote(a)}</span><button class="btn btn-sm" type="button" data-act="mine">내 것도 따져 보기</button>`,
     stale: `<span class="flag">이전 결과</span><span class="grow">신고서를 고쳤어요. '지름신 퇴치하기'를 다시 누르면 고친 내용으로 분석해요.</span>`,
   };
   el.dataset.kind = T[kind] ? kind : 'local';
   el.innerHTML = T[kind] || T.local;
 }
 
+function sharedNote(a) {
+  const sh = a.shared || {}, diff = sh.score != null && sh.score !== a.score;
+  let t = '친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.';
+  if (sh.why === 'c') t += ` 친구 화면은 Claude 정밀 분석${diff ? `(충동 지수 ${sh.score}점)` : ''}을 거친 결과였는데, 링크에는 그 분석이 담기지 않아 앱에 담긴 통계로 다시 계산했어요.`;
+  else if (diff && sh.why === 'w') t += ` 친구는 자기 시급으로 계산해서 충동 지수가 친구 화면(${sh.score}점)과 달라요.`;
+  else if (diff) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 그 뒤 앱의 통계가 바뀌어 조금 다를 수 있어요.`;
+  return t;
+}
 function aiPrompt(a) {
   const inp = a.input;
   const price = inp.price ? `${comma(inp.price)}원${inp.type === 'sub' ? ' (월 요금)' : inp.type === 'invest' ? ' (투자 금액)' : ''}` : '입력 안 함';
@@ -85,16 +95,20 @@ function aiPrompt(a) {
 
 const numIn = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi) ? v : null;
 const str = (v, max = 400) => (typeof v === 'string' && v.trim()) ? v.trim().slice(0, max) : null;
+// '통과'면 판정 문장과 편지는 앱 규칙의 문장을 쓴다. Claude가 준 문장은 통과가 아닐 때만 쓴다(꾸짖는 말이 통과에 붙지 않게).
+function applyVerdictText(a) {
+  const ok = a.level.key === 'ok';
+  a.line = !ok && a.aiLine ? a.aiLine : a.level.line;
+  a.ai.letter = !ok && !!a.aiLetter;
+  a.letter = a.ai.letter ? a.aiLetter : localLetter(a);
+}
 function recompute(a) {
-  const wasOk = a.level.key === 'ok';
   computeMoney(a);
   scoreAndLevel(a);
-  if (!a.ai.verdict) a.line = a.level.line;
-  // Claude가 가격·종류를 바꿔 통과 여부가 달라지면, 심리·이유·편지도 새 판정에 맞게 다시 그린다
-  if (wasOk !== (a.level.key === 'ok')) {
-    if (!a.ai.letter) a.letter = localLetter(a);
-    renderPsych(a); renderReasons(a); renderLetter(a);
-  }
+  applyVerdictText(a);
+  // 가격·종류·감가가 바뀌면 기본 이유(첫해 하락률 등)도 새 값으로 다시 만든다. Claude가 이유를 줬다면 그걸 둔다.
+  if (!a.ai.reasons) a.reasons = localReasons(a);
+  renderPsych(a); renderReasons(a); renderLetter(a);
 }
 function applyAI(a, o) {
   switch (o.k) {
@@ -124,9 +138,10 @@ function applyAI(a, o) {
     case 'verdict': {
       const line = str(o.line, 90), want = str(o.want, 40);
       if (!line && !want) return false;
-      if (line) a.line = line;
+      if (line) a.aiLine = line;
       if (want) a.want = want;
-      a.ai.verdict = true; renderVerdict(a, false); renderPsych(a); flash('sec-verdict');
+      applyVerdictText(a);
+      a.ai.verdict = true; renderVerdict(a, false); renderPsych(a); renderLetter(a); flash('sec-verdict');
       return true;
     }
     case 'reasons': {
@@ -173,7 +188,7 @@ function applyAI(a, o) {
     case 'letter': {
       const t = str(o.text, 700);
       if (!t) return false;
-      a.letter = t; a.ai.letter = true; renderLetter(a); flash('sec-letter');
+      a.aiLetter = t; applyVerdictText(a); renderLetter(a); flash('sec-letter');
       return true;
     }
   }
@@ -181,7 +196,7 @@ function applyAI(a, o) {
 }
 function applyLine(a, ln) {
   const s = ln.trim().replace(/^```(json)?/, '').replace(/```$/, '').trim();
-  if (!s.startsWith('{') || current !== a) return false;
+  if (!s.startsWith('{') || current !== a || a.retired) return false;
   try { return applyAI(a, JSON.parse(s)); } catch (e) { return false; }
 }
 
@@ -196,16 +211,16 @@ async function runAI(a) {
     const lines = (pending + delta).split('\n');
     pending = lines.pop();
     for (const ln of lines) if (applyLine(a, ln)) got++;
-    if (got && current === a) setStatus('ai-stream', got);
+    if (got && current === a && !a.retired) setStatus('ai-stream', got);
   };
   try {
     await ai.fn(aiPrompt(a), { onText: eat, signal: ctl.signal, modelTier: 'default' });
     if (pending.trim() && applyLine(a, pending)) got++;
-    if (current !== a) return;
+    if (current !== a || a.retired) return;
     setStatus(got ? 'ai-done' : 'ai-empty');
     if (got) showChat(a);
   } catch (e) {
-    if (current !== a) return;
+    if (current !== a || a.retired) return;
     const code = e && e.code;
     if (code === 'cancelled') { setStatus(got ? 'ai-partial' : 'local'); return; }
     if (AI_GONE.includes(code)) { ai.blocked = true; updateAIControls(); setStatus('ai-off'); return; }

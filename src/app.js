@@ -14,7 +14,7 @@ const cleanNum = (v, lo, hi) => { const n = typeof v === 'string' && v.trim() !=
 function cleanList(v, kind) {
   if (!Array.isArray(v)) return [];
   const out = [], seen = new Set(), now = Date.now(), T0 = Date.UTC(2020, 0, 1);
-  for (const x of v.slice(0, 2000)) {
+  for (const x of v) {
     if (!x || typeof x !== 'object') continue;
     const name = cleanStr(x.name, 60);
     if (!name) continue;
@@ -176,8 +176,10 @@ const priceBand = won => won < 3e4 ? 'under3' : won < 1e5 ? '3to10' : won < 5e5 
 /* ── 결과 공유 링크 ─────────────────────────
    받은 사람이 링크를 열면 같은 신고서로 바로 분석이 나오게, 입력을 주소의 # 뒤(#s=)에 짧게 담는다.
    # 뒤는 브라우저가 서버로 보내지 않는다. 받는 쪽에서는 Umami 스크립트(defer)가 주소를 읽기 전에 지운다.
-   담는 것: 품목 이름, 적은 가격(비웠으면 비운 채로), 고른 종류, 이유, 시기, 비슷한 것 보유 여부, 보낸 사람의 충동 지수.
-   담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다. */
+   2판 [2, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유(0/1), 보낸 쪽 충동 지수, 월 이용 횟수(구독, 0=기본), 차이 원인]
+   1판 [1, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유, 충동 지수]도 계속 연다(이미 퍼진 링크).
+   담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다.
+   차이 원인: 'w' 보낸 쪽 시급 때문에 점수가 달랐음 · 'c' Claude 정밀 분석이 반영된 결과 · '' 없음 */
 const SHARE_R = ['sale', 'everyone', 'stress', 'reward', 'limited', 'sns', 'upgrade', 'rising', 'need', 'gift']; // 순서를 바꾸면 옛 링크가 깨진다
 const b64u = {
   enc: s => { let bin = ''; new TextEncoder().encode(s).forEach(b => { bin += String.fromCharCode(b); }); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
@@ -187,32 +189,55 @@ const b64u = {
     return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
   },
 };
+// 가격을 링크에 담는 방식. 지금은 정확한 원 단위 정수(0은 미입력)다. 구간으로 바꾸려면 여기만 고치고 판 번호를 올린다.
+const SHARE_PRICE = {
+  enc: won => (won && won > 0 ? Math.round(won) : 0),
+  // 판마다 읽는 법. 잘못된 값이면 undefined, 미입력이면 null
+  dec: (v, ver) => (Number.isInteger(v) && v >= 0 && v <= 1e13 ? (v || null) : undefined),
+};
 function shareCode(a) {
-  const inp = a.input;
+  const inp = a.input, usedAI = Object.values(a.ai || {}).some(Boolean);
   const r = SHARE_R.map((k, i) => inp.reasons.includes(k) ? i.toString(36) : '').join('');
-  return b64u.enc(JSON.stringify([1, inp.item.slice(0, 60), inp.price || 0, inp.type || 'auto', r, inp.since || 'days', inp.similar ? 1 : 0, a.score]));
+  // Claude가 가격이나 종류를 바꿨다면 화면에 보인 값을 넘긴다(받은 쪽은 앱 통계로 다시 계산한다)
+  const price = usedAI && a.priceSource === 'ai' ? a.price : inp.price;
+  const type = usedAI && a.type !== classify(inp.item, inp.type || 'auto').type ? a.type : inp.type || 'auto';
+  let why = usedAI ? 'c' : '';
+  if (!why && (inp.wage || WAGE_MIN) !== WAGE_MIN && analyzeLocal({ ...inp, wage: WAGE_MIN }).score !== a.score) why = 'w';
+  const uses = a.type === 'sub' && inp.usesM ? clamp(Math.round(inp.usesM), 1, 60) : 0;
+  return b64u.enc(JSON.stringify([2, inp.item.slice(0, 60), SHARE_PRICE.enc(price), type, r, inp.since || 'days', inp.similar ? 1 : 0, a.score, uses, why]));
 }
 const shareLink = a => `${APP_URL}?utm_source=result_link#s=${shareCode(a)}`;
-// 링크 글자를 믿지 않고 하나씩 검사한다. 하나라도 어긋나면 null을 돌려주고 예시 화면으로 연다.
+// 첫 진입과 같은 탭의 주소 바뀜이 같은 규칙으로 #s= 값을 꺼낸다(& 뒤는 버린다)
+const hashShareCode = hash => { const m = /^#s=([^&]*)/.exec(hash || ''); return m ? m[1] : null; };
+// 링크 글자를 믿지 않고 필드마다 타입과 범위를 검사한다. 하나라도 어긋나면 null(깨진 링크)로 본다.
 function readShareCode(code) {
   try {
     if (!/^[A-Za-z0-9_-]{8,800}$/.test(code)) return null;
     const v = JSON.parse(b64u.dec(code));
-    if (!Array.isArray(v) || v[0] !== 1) return null;
-    const item = cleanStr(v[1], 60), price = cleanNum(v[2], 0, 1e13), type = String(v[3]), since = String(v[5]);
-    if (!item || !TYPES.some(([t]) => t === type) || !SINCE.some(([s]) => s === since)) return null;
-    const reasons = [...new Set(String(v[4] || '').split('').map(ch => SHARE_R[parseInt(ch, 36)]).filter(Boolean))];
-    const score = cleanNum(v[7], 0, 100);
-    return { item, price: price ? Math.round(price) : null, type, reasons, since, similar: v[6] === 1, score: score == null ? null : Math.round(score) };
+    if (!Array.isArray(v) || !((v[0] === 1 && v.length === 8) || (v[0] === 2 && v.length === 10))) return null;
+    const ver = v[0];
+    if (typeof v[1] !== 'string' || typeof v[3] !== 'string' || typeof v[4] !== 'string' || typeof v[5] !== 'string') return null;
+    const item = cleanStr(v[1], 60), price = SHARE_PRICE.dec(v[2], ver), type = v[3], since = v[5];
+    if (!item || price === undefined || !TYPES.some(([t]) => t === type) || !SINCE.some(([s]) => s === since)) return null;
+    if (!/^[0-9a-z]*$/.test(v[4]) || [...v[4]].some(ch => parseInt(ch, 36) >= SHARE_R.length)) return null;
+    if (v[6] !== 0 && v[6] !== 1) return null;
+    if (v[7] !== null && !(Number.isInteger(v[7]) && v[7] >= 0 && v[7] <= 100)) return null;
+    let usesM = null, why = '';
+    if (ver === 2) {
+      if (!(Number.isInteger(v[8]) && v[8] >= 0 && v[8] <= 60) || !['', 'c', 'w'].includes(v[9])) return null;
+      usesM = v[8] || null; why = v[9];
+    }
+    const reasons = [...new Set([...v[4]].map(ch => SHARE_R[parseInt(ch, 36)]))];
+    return { item, price, type, reasons, since, similar: v[6] === 1, score: v[7], usesM, why };
   } catch (e) { return null; }
 }
 const SHARED = (() => {
-  let m = null;
-  try { m = /^#s=([^&]*)/.exec(location.hash); } catch (e) { return null; }
-  if (!m) return null;
+  let code = null;
+  try { code = hashShareCode(location.hash); } catch (e) { return null; }
+  if (code == null) return null;
   // 받은 사람의 방문 기록과 통계에 품목 이름이 남지 않게 주소에서 바로 지운다
   try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 막힌 iframe이면 그대로 둔다 */ }
-  return readShareCode(m[1]) || { bad: true };
+  return readShareCode(code) || { bad: true };
 })();
 // '결과 복사' 글의 끝 주소를 이 결과를 그대로 여는 링크로 바꾼다(문구는 render.js의 summaryText)
 function shareText(a) {
@@ -399,7 +424,7 @@ function renderWait() {
 // 보류가 끝나는 때를 캘린더 알림으로 넣는 .ics(RFC 5545). 서버 푸시 없이 휴대폰·컴퓨터 캘린더가 알려 준다.
 function icsText(w) {
   const t = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const escT = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const escT = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
   // 한 줄은 75바이트(UTF-8)를 넘지 않게 접는다. 이어지는 줄은 빈칸 하나로 시작한다.
   const fold = line => {
     const enc = new TextEncoder(), out = [];
@@ -412,10 +437,11 @@ function icsText(w) {
     out.push(cur);
     return out.join('\r\n ');
   };
+  // 개인 일정 가져오기라 METHOD(iTIP)는 쓰지 않는다. METHOD:PUBLISH를 쓰면 ORGANIZER도 있어야 한다(RFC 5546).
   const url = `${APP_URL}#wait`, title = `보류 끝: ${w.name}`;
   const desc = `${fmtDate(w.at)}에 보류한 ${w.name}(${krw(w.amount)}${w.type === 'sub' ? ', 1년 치' : ''})의 보류 시간이 끝났어요. 아직도 사고 싶은지 지름신 퇴치소 보류함에서 확인해 보세요.\n${url}`;
   return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jirumsin.com//Jirumsin Hold Reminder//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jirumsin.com//Jirumsin Hold Reminder//KO', 'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT', `UID:hold-${w.id}@jirumsin.com`, `SEQUENCE:${w.ext || 0}`, `DTSTAMP:${t(Date.now())}`,
     `DTSTART:${t(w.until)}`, `DTEND:${t(w.until + 15 * 60e3)}`, `SUMMARY:${escT(title)}`, `DESCRIPTION:${escT(desc)}`, `URL:${url}`, 'TRANSP:TRANSPARENT',
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escT(title)}`, 'TRIGGER:PT0M', 'END:VALARM',
@@ -458,8 +484,10 @@ function onWaitClick(ev) {
   saveState(); keepFocus(box, renderWait);
 }
 // 앱을 다시 열었을 때, 그리고 켜 둔 사이에 보류 시간이 끝나면 분석 화면 맨 위에서 먼저 묻는다
+// mode: 'notify' 새로 끝난 보류를 알림으로 알림 · 'init' 첫 화면(배너만 띄우고 이미 끝난 건 알린 것으로 침) · 없음 배너만 고침.
+// 알린 기록은 id와 종료 시각으로 기억해, '7일 더 기다리기' 뒤 다시 끝나면 또 알린다.
 const dueSeen = new Set();
-function renderDue(notify) {
+function renderDue(mode) {
   const due = state.wait.filter(w => w.until <= Date.now());
   let el = $('#due-note');
   if (!due.length) { if (el) el.remove(); return; }
@@ -471,9 +499,10 @@ function renderDue(notify) {
   }
   const first = due[0].name, more = due.length > 1 ? ` 말고도 ${due.length - 1}개` : '';
   el.innerHTML = `<span class="flag">보류 끝</span><span class="grow">'${esc(first)}'${more}의 보류 시간이 끝났어요. 아직도 사고 싶은지 확인해 볼까요?</span><button class="btn btn-sm" type="button" data-go="wait">보류함에서 확인하기</button>`;
-  const fresh = due.filter(w => !dueSeen.has(w.id));
-  fresh.forEach(w => dueSeen.add(w.id));
-  if (notify && fresh.length) toast(`'${fresh[0].name}' 보류 시간이 끝났어요. 보류함에서 확인해 보세요.`);
+  if (mode !== 'notify' && mode !== 'init') return;
+  const key = w => `${w.id}:${w.until}`, fresh = due.filter(w => !dueSeen.has(key(w)));
+  fresh.forEach(w => dueSeen.add(key(w)));
+  if (mode === 'notify' && fresh.length) toast(`'${fresh[0].name}'${fresh.length > 1 ? ` 말고도 ${fresh.length - 1}개` : ''}의 보류 시간이 끝났어요. 보류함에서 확인해 보세요.`);
 }
 
 /* ── 저금통 ─────────────────────────────── */
@@ -499,15 +528,16 @@ const bk = { paste: false, pending: null, err: '' };
 const countText = s => [`보류 ${s.wait.length}개`, `참은 기록 ${s.jar.length}개`, `산 기록 ${s.bought.length}개`, ...(s.goal ? ['목표 1개'] : [])].join(' · ');
 const isEmptyState = s => !s.wait.length && !s.jar.length && !s.bought.length && !s.goal;
 function backupHTML() {
-  const ask = bk.pending ? `
+  const empty = isEmptyState(state), P = bk.pending;
+  const ask = P ? `
       <div class="bk-ask" role="group" aria-labelledby="bk-q">
-        <p id="bk-q">백업에는 <b>${countText(bk.pending)}</b>가 있어요. 이 브라우저에도 ${countText(state)}가 있어요. 어떻게 할까요?</p>
-        <div class="btns">
-          <button class="btn btn-save btn-sm" type="button" data-j="bk-merge">합치기</button>
-          <button class="btn btn-sm" type="button" data-j="bk-replace">백업으로 바꾸기</button>
+        <p id="bk-q">백업에는 <b>${countText(P.data)}</b>가 있어요.${P.bad ? ` 형식이 맞지 않는 기록 ${P.bad}건은 빼고 가져와요.` : ''}${empty ? ' 가져올까요?' : ` 이 브라우저에도 ${countText(state)}가 있어요. 어떻게 할까요?`}</p>
+        <div class="btns">${empty
+          ? '<button class="btn btn-save btn-sm" type="button" data-j="bk-new">가져오기</button>'
+          : '<button class="btn btn-save btn-sm" type="button" data-j="bk-merge">합치기</button><button class="btn btn-sm" type="button" data-j="bk-replace">백업으로 바꾸기</button>'}
           <button class="btn btn-ghost btn-sm" type="button" data-j="bk-cancel">그만두기</button>
         </div>
-        <p class="hint">합치기는 두 기록을 모두 남기고, 같은 기록은 한 번만 넣어요. 바꾸기는 지금 이 브라우저의 기록을 지우고 백업 내용으로 바꿔요.</p>
+        ${empty ? '' : '<p class="hint">합치기는 두 기록을 모두 남기고, 같은 기록은 한 번만 넣어요. 같은 보류가 양쪽에 있으면 더 나중까지 연장된 쪽을 따라요. 바꾸기는 지금 이 브라우저의 기록을 지우고 백업 내용으로 바꿔요.</p>'}
       </div>` : '';
   const paste = bk.paste && !bk.pending ? `
       <form class="bk-form" id="bk-form">
@@ -579,32 +609,94 @@ function renderJar() {
 // 파일은 사람이 읽을 수 있는 JSON, 코드는 메신저에 붙여도 따옴표가 바뀌지 않게 JRS1. + base64url(JSON)
 const backupData = () => ({ app: 'jirumsin', kind: 'backup', v: 1, savedAt: new Date().toISOString(), wait: state.wait, jar: state.jar, bought: state.bought, goal: state.goal });
 const BK_BAD = '지름신 퇴치소 백업 형식이 아니에요. 복사한 코드나 파일 내용 전체를 넣었는지 확인해 주세요.';
+// 파일과 붙여 넣기에 같은 한도를 쓴다: 백업 내용(UTF-8) 5MB. 코드는 풀기 전 글자 수와 푼 뒤 크기를 따로 본다.
+const BK_MAX = 5e6;
+const BK_BIG = '백업이 너무 커요(5MB 넘음). 지름신 퇴치소에서 만든 백업인지 확인해 주세요.';
+const BK_LISTS = ['wait', 'jar', 'bought'];
+// 가져올 기록 한 건이 쓸 만한지 본다. 이름·금액·날짜가 맞지 않으면 그 건은 빼고, 몇 건을 뺐는지 적용 전에 알린다.
+function backupRowOk(x, kind) {
+  const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  if (typeof x.name !== 'string' || !x.name.trim() || (x.id != null && typeof x.id !== 'string')) return false;
+  if (!num(x.amount, 0, 1e13) || !num(x.at, Date.UTC(2020, 0, 1), Date.now() + 864e5)) return false;
+  if (kind === 'wait' && (!num(x.until, x.at, x.at + 400 * 864e5) || (x.type != null && !REC_TYPES.includes(x.type)))) return false;
+  return true;
+}
+// 받아들이는 형식은 둘이다.
+// ① 이 앱이 만든 백업: { app: 'jirumsin', kind: 'backup', v: 1, wait, jar, bought, goal }
+// ② 판 표시 없는 옛 형식: localStorage의 jirumsin.v1 값을 그대로 옮긴 { wait, jar, bought, goal }. ①과 같은 규칙으로 기록을 검사한다.
+// 두 형식 모두 목록 칸이 있으면 배열이어야 하고, 아니면 통째로 거부한다.
 function parseBackup(text) {
-  const t = String(text || '').replace(/^﻿/, '').trim();
+  let t = String(text || '');
+  if (t.length > Math.ceil(BK_MAX * 4 / 3) + 64) return { err: BK_BIG };
+  t = t.replace(/^﻿/, '').trim();
   if (!t) return { err: '붙여 넣은 내용이 비어 있어요.' };
   let o;
-  try { o = /^JRS1\./.test(t) ? JSON.parse(b64u.dec(t.slice(5).replace(/\s+/g, ''))) : JSON.parse(t); } catch (e) { return { err: BK_BAD }; }
+  try {
+    if (/^JRS1\./.test(t)) {
+      const body = t.slice(5).replace(/\s+/g, '');
+      if (Math.floor(body.length * 3 / 4) > BK_MAX) return { err: BK_BIG };
+      const json = b64u.dec(body);
+      if (json.length > BK_MAX) return { err: BK_BIG };
+      o = JSON.parse(json);
+    } else {
+      if (t.length > BK_MAX || new TextEncoder().encode(t).length > BK_MAX) return { err: BK_BIG };
+      o = JSON.parse(t);
+    }
+  } catch (e) { return { err: BK_BAD }; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return { err: BK_BAD };
-  if (o.app != null && o.app !== 'jirumsin') return { err: BK_BAD };
-  if (o.v != null && o.v !== 1) return { err: '이 앱보다 새 버전에서 만든 백업이라 읽을 수 없어요. 페이지를 새로 고친 뒤 다시 해 주세요.' };
-  if (!['wait', 'jar', 'bought'].some(k => Array.isArray(o[k])) && !o.goal) return { err: BK_BAD };
-  const data = cleanState(o);
-  if (isEmptyState(data)) return { err: '백업에 옮길 기록이 없어요.' };
-  return { data };
+  if ('app' in o || 'kind' in o || 'v' in o) {
+    if (o.app !== 'jirumsin' || o.kind !== 'backup') return { err: BK_BAD };
+    if (Number.isInteger(o.v) && o.v > 1) return { err: '이 앱보다 새 버전에서 만든 백업이라 읽을 수 없어요. 페이지를 새로 고친 뒤 다시 해 주세요.' };
+    if (o.v !== 1) return { err: '알 수 없는 백업 버전이에요. 지름신 퇴치소에서 만든 백업인지 확인해 주세요.' };
+  }
+  if (BK_LISTS.some(k => k in o && o[k] != null && !Array.isArray(o[k]))) return { err: BK_BAD };
+  if (!BK_LISTS.some(k => Array.isArray(o[k])) && !o.goal) return { err: BK_BAD };
+  let bad = 0;
+  const pick = {};
+  for (const k of BK_LISTS) {
+    const list = Array.isArray(o[k]) ? o[k] : [];
+    const ok = list.filter(x => backupRowOk(x, k));
+    bad += list.length - ok.length;
+    pick[k] = ok;
+  }
+  pick.goal = o.goal == null ? null : o.goal;
+  const data = cleanState(pick);
+  if (o.goal != null && !data.goal) bad++;
+  if (isEmptyState(data)) return { err: bad ? `형식이 맞지 않는 기록 ${bad}건뿐이라 가져올 게 없어요.` : '백업에 옮길 기록이 없어요.' };
+  return { data, bad };
 }
+// 같은 id는 같은 기록이다. 보류는 더 많이 연장했거나(ext), 같으면 더 늦게 끝나는 쪽을 최신으로 본다.
 function mergeState(cur, add) {
-  const byId = (a, b) => { const ids = new Set(a.map(x => x.id)); return [...a, ...b.filter(x => !ids.has(x.id))].sort((p, q) => q.at - p.at); };
-  return { wait: byId(cur.wait, add.wait), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal };
+  const newer = (p, q) => (q.ext || 0) > (p.ext || 0) || ((q.ext || 0) === (p.ext || 0) && q.until > p.until);
+  let updated = 0;
+  const byId = (a, b, kind) => {
+    const map = new Map(a.map(x => [x.id, x]));
+    for (const x of b) {
+      const had = map.get(x.id);
+      if (!had) map.set(x.id, x);
+      else if (kind === 'wait' && newer(had, x)) { map.set(x.id, x); updated++; }
+    }
+    return [...map.values()].sort((p, q) => q.at - p.at);
+  };
+  const out = { wait: byId(cur.wait, add.wait, 'wait'), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal };
+  out.updated = updated;
+  return out;
 }
-function applyBackup(data, how) {
-  const before = state;
-  state = how === 'merge' ? mergeState(state, data) : data;
+function applyBackup(p, how) {
+  const before = state, merged = how === 'merge' ? mergeState(state, p.data) : null;
+  if (merged) { const { updated, ...rest } = merged; state = rest; } else state = p.data;
   bk.pending = null; bk.paste = false; bk.err = '';
   jarAsk = null; waitAsk = null;
   track('backup', { action: 'import', how });
-  saveState(); renderJar(); renderDue(false);
-  const added = ['wait', 'jar', 'bought'].reduce((s, k) => s + state[k].length - (how === 'merge' ? before[k].length : 0), 0);
-  const msg = how !== 'merge' ? `백업을 가져왔어요. ${countText(state)}예요.` : added ? `백업을 합쳤어요. 새 기록 ${added}개를 더했어요.` : '백업을 합쳤어요. 이미 다 있는 기록이라 새로 더한 건 없어요.';
+  saveState(); renderJar(); renderDue();
+  const added = BK_LISTS.reduce((s, k) => s + state[k].length - (merged ? before[k].length : 0), 0);
+  const parts = [];
+  if (merged) {
+    if (added) parts.push(`새 기록 ${added}개를 더했어요`);
+    if (merged.updated) parts.push(`보류 ${merged.updated}개를 백업의 새 종료 시각으로 맞췄어요`);
+  }
+  const msg = !merged ? `백업을 가져왔어요. ${countText(state)}예요.` : parts.length ? `백업을 합쳤어요. ${parts.join('. ')}.` : '백업을 합쳤어요. 이미 다 있는 기록이라 바뀐 건 없어요.';
   toast(msg); say(msg);
   $('[data-j="bk-open"]').focus();
 }
@@ -612,11 +704,11 @@ function takeBackup(text) {
   const r = parseBackup(text);
   if (r.err) { bk.err = r.err; bk.pending = null; renderJar(); const ta = $('#bk-text'); (ta || $('[data-j="bk-open"]')).focus(); return; }
   bk.err = '';
-  // 이 브라우저에 기록이 없으면 덮어쓸 것도 없으니 바로 가져온다
-  if (isEmptyState(state)) { applyBackup(r.data, 'new'); return; }
-  bk.pending = r.data;
+  // 이 브라우저에 기록이 없고 뺄 건도 없으면 덮어쓸 것이 없으니 바로 가져온다
+  if (isEmptyState(state) && !r.bad) { applyBackup(r, 'new'); return; }
+  bk.pending = r;
   renderJar();
-  $('[data-j="bk-merge"]').focus();
+  $(isEmptyState(state) ? '[data-j="bk-new"]' : '[data-j="bk-merge"]').focus();
 }
 async function exportBackup(how) {
   if (isEmptyState(state)) { toast('아직 옮길 기록이 없어요.'); return; }
@@ -635,7 +727,7 @@ function onJarChange(ev) {
   if (ev.target.id !== 'bk-input') return;
   const f = ev.target.files && ev.target.files[0];
   if (!f) return;
-  if (f.size > 5e6) { bk.err = '백업 파일이 너무 커요. 지름신 퇴치소에서 저장한 파일인지 확인해 주세요.'; renderJar(); $('[data-j="bk-open"]').focus(); return; }
+  if (f.size > BK_MAX) { bk.err = BK_BIG; renderJar(); $('[data-j="bk-open"]').focus(); return; }
   const read = f.text ? f.text() : new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
   read.then(takeBackup, () => { bk.err = '파일을 읽지 못했어요. 다시 골라 주세요.'; renderJar(); $('[data-j="bk-open"]').focus(); });
 }
@@ -649,7 +741,7 @@ function onJarClick(ev) {
   if (act === 'bk-paste') { bk.paste = !bk.paste; bk.err = ''; bk.pending = null; renderJar(); (bk.paste ? $('#bk-text') : $('[data-j="bk-paste"]')).focus(); return; }
   if (act === 'bk-paste-close') { bk.paste = false; bk.err = ''; renderJar(); $('[data-j="bk-paste"]').focus(); return; }
   if (act === 'bk-cancel') { bk.pending = null; renderJar(); $('[data-j="bk-open"]').focus(); say('가져오기를 그만뒀어요.'); return; }
-  if (act === 'bk-merge' || act === 'bk-replace') { if (bk.pending) applyBackup(bk.pending, act === 'bk-merge' ? 'merge' : 'replace'); return; }
+  if (act === 'bk-merge' || act === 'bk-replace' || act === 'bk-new') { if (bk.pending) applyBackup(bk.pending, act === 'bk-merge' ? 'merge' : act === 'bk-new' ? 'new' : 'replace'); return; }
   const li = b.closest('li');
   if (!li) return;
   const id = li.dataset.id, again = key => { const row = $$('[data-id]', view).find(x => x.dataset.id === id), t = row && $(`[data-j="${key}"]`, row); if (t) t.focus(); };
@@ -679,7 +771,7 @@ function updateBadges() {
   $('#wait-badge').textContent = state.wait.length ? String(state.wait.length) : '';
   const total = jarTotal();
   $('#jar-badge').textContent = total ? shortWon(total) : '';
-  renderDue(false);
+  renderDue();
 }
 function showView(v) {
   if (!['analyze', 'wait', 'jar'].includes(v)) v = 'analyze';
@@ -757,6 +849,8 @@ function start() {
     const b = ev.target.closest('[data-act]');
     if (!b || !current) return;
     const a = current, act = b.dataset.act;
+    // 신고서를 비운 뒤의 이전 결과로는 새로 기록하지 않는다(되돌리기·복사·이미지는 그대로 된다)
+    if (a.retired && ['resist', 'hold', 'buy', 'bought'].includes(act)) { toast('새 신고서를 쓰는 중이에요. 이 결과로 기록하려면 다시 분석해 주세요.'); return; }
     if (act === 'resist' || act === 'hold' || act === 'bought') track('decide', { action: act });
     else if (act === 'copy' || act === 'card') track('share', { how: act });
     else if (act === 'mine') track('shared_mine');
@@ -807,7 +901,7 @@ function start() {
       // 링크로 받은 결과를 보던 사람이 자기 것을 적도록 신고서를 비우고 품목 칸으로 데려간다.
       // render.js에 '다른 것 따져 보기'(newSlip, 시급은 남김)가 있으면 같은 길을 쓴다.
       if (typeof newSlip === 'function') { newSlip(); return; }
-      resetForm();
+      resetForm(); retireResult();
       $('.slip').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
       $('#item').focus({ preventScroll: true });
     }
@@ -846,8 +940,8 @@ function start() {
   });
   window.addEventListener('hashchange', () => {
     // 이미 열린 탭에 공유 링크를 붙여 넣으면 새로 읽지 않고 주소 뒤만 바뀌니 여기서도 받는다
-    if (/^#s=/.test(location.hash)) {
-      const code = location.hash.slice(3);
+    const code = hashShareCode(location.hash);
+    if (code != null) {
       try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 그대로 둔다 */ }
       showView('analyze');
       if (openShared(readShareCode(code) || { bad: true })) showSharedResult();
@@ -860,7 +954,7 @@ function start() {
   const mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
   if (mq && mq.addEventListener) mq.addEventListener('change', () => current && drawCrowd(current, false));
   new MutationObserver(() => current && drawCrowd(current, false)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  setInterval(() => { updateBadges(); renderDue(true); if (!$('#view-wait').hidden) keepFocus($('#wait-list'), renderWait); }, 30000);
+  setInterval(() => { renderDue('notify'); updateBadges(); if (!$('#view-wait').hidden) keepFocus($('#wait-list'), renderWait); }, 30000);
 
   syncTypeUI();
   initAI();
@@ -871,6 +965,7 @@ function start() {
     analyze({ item: ex.item, price: ex.price, type: 'auto', reasons: ex.reasons, since: ex.since, similar: !!ex.similar, wage: WAGE_MIN }, { example: true });
   }
   updateBadges();
+  renderDue('init');
   showView(shared ? 'analyze' : location.hash.slice(1));
   if (shared) showSharedResult();
 }
@@ -878,8 +973,10 @@ function start() {
 function openShared(x) {
   if (!x || x.bad) { setTimeout(() => toast('공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.'), 300); return false; }
   fillForm(x, 'link');
-  const a = analyzeLocal({ item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN });
-  a.example = true; a.shared = { score: x.score };
+  const inp = { item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN };
+  if (x.usesM) inp.usesM = x.usesM;
+  const a = analyzeLocal(inp);
+  a.example = true; a.shared = { score: x.score, why: x.why };
   renderResult(a, 'shared');
   track('open_shared', { cat: a.type, item: a.entryId || 'other', verdict: a.level.key });
   return true;
@@ -889,6 +986,18 @@ function showSharedResult() {
     $('#result').scrollIntoView({ block: 'start' });
     $('#sec-verdict h2').focus({ preventScroll: true });
   });
+}
+// 새 신고서로 넘어갈 때 아래의 이전 결과를 잠근다: 진행 중인 Claude 분석을 멈추고, 결정 버튼을 끄고, '이전 결과'로 표시한다
+function retireResult() {
+  const a = current;
+  if (!a || a.retired) return;
+  a.retired = true;
+  if (ai.ctl) ai.ctl.abort();
+  if (ai.chatCtl) ai.chatCtl.abort();
+  setStatus('stale');
+  $$('#actions [data-act="resist"], #actions [data-act="hold"], #actions [data-act="buy"], #actions select, #buy-panel button, #buy-panel input').forEach(el => { el.disabled = true; });
+  const panel = $('#buy-panel');
+  if (panel) panel.hidden = true;
 }
 function resetForm() {
   fillForm({ item: '', price: null, type: 'auto', reasons: [], since: SINCE[1][0], similar: false });

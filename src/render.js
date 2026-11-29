@@ -73,6 +73,7 @@ function syncMore(a) {
 function newSlip() {
   const f = $('#form'), wage = $('#wage').value, aiBox = $('#ai-on'), aiChecked = aiBox && aiBox.checked;
   f.reset();
+  retireResult(); // app.js: 아래 이전 결과의 결정 버튼을 잠그고 진행 중인 분석을 멈춘다
   $('#wage').value = wage;
   if (aiBox) aiBox.checked = aiChecked;
   $('#ex-note').hidden = true;
