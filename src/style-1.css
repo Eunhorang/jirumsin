@@ -36,6 +36,7 @@
   --t-2xl: 2rem;
   --t-3xl: clamp(2.4rem, 7vw, 3.75rem);
   --t-hero: clamp(2.5rem, 8vw, 4.5rem);
+  --r-xs: 3px; /* 부적·형광펜 깃발·말풍선 꼬리처럼 거의 각진 종이 */
   --r-sm: 6px;
   --r-md: 10px;
 }
@@ -56,7 +57,7 @@
     --on-red: #1B0A08;
     --charm: #DDBB3B;
     --charm-ink: #24140A;
-    --charm-red: #A4201A;
+    --charm-red: #921B15;
     --mark: rgba(255, 212, 64, .32);
     --save: #4FC38E;
     --save-soft: #17362A;
@@ -82,7 +83,7 @@
   --on-red: #1B0A08;
   --charm: #DDBB3B;
   --charm-ink: #24140A;
-  --charm-red: #A4201A;
+  --charm-red: #921B15;
   --mark: rgba(255, 212, 64, .32);
   --save: #4FC38E;
   --save-soft: #17362A;
@@ -250,3 +251,24 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .btn-ghost { border-color: var(--rule); color: var(--ink-2); }
 .btn-sm { padding: 6px 12px; font-size: var(--t-xs); }
 .link-btn { border: 0; background: none; padding: 2px 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; font-size: var(--t-sm); }
+
+/* ── 휴대폰: 누르는 자리 44px ───────────────
+   손가락으로 누르는 화면에서는 버튼·칩·선택 상자·입력칸을 44px 이상으로 둔다. 글자 크기는 그대로다. */
+@media (max-width: 560px), (pointer: coarse) {
+  .tab, .btn, .btn-sm, .ex, .pick span, .hold select, .money.sm input, .goal-form .input { min-height: 44px; }
+  .pick span, .ex { display: inline-flex; align-items: center; }
+  .field > .check { padding-block: 12px; margin-block: -12px; }
+  .link-btn { display: inline-flex; align-items: center; min-height: 44px; padding-block: 0; }
+  .hint .link-btn, .link-btn.x { margin-block: -12px; }
+  .rc-ctl input { height: 44px; }
+}
+/* 휴대폰에서는 예시를 한 줄로 밀어 보게 해서 신고서를 짧게 둔다. 끝이 잘려 보이면 옆에 더 있다는 뜻이다 */
+@media (max-width: 560px) {
+  .examples {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
+    margin-inline: calc(-1 * clamp(16px, 4vw, 32px)); padding: 2px clamp(16px, 4vw, 32px);
+    scroll-padding-inline: clamp(16px, 4vw, 32px);
+  }
+  .examples::-webkit-scrollbar { display: none; }
+  .ex { flex: none; scroll-snap-align: start; white-space: nowrap; }
+}
