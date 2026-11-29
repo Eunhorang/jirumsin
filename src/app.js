@@ -14,7 +14,7 @@ const cleanNum = (v, lo, hi) => { const n = typeof v === 'string' && v.trim() !=
 function cleanList(v, kind) {
   if (!Array.isArray(v)) return [];
   const out = [], seen = new Set(), now = Date.now(), T0 = Date.UTC(2020, 0, 1);
-  for (const x of v.slice(0, 2000)) {
+  for (const x of v) {
     if (!x || typeof x !== 'object') continue;
     const name = cleanStr(x.name, 60);
     if (!name) continue;
@@ -499,15 +499,16 @@ const bk = { paste: false, pending: null, err: '' };
 const countText = s => [`보류 ${s.wait.length}개`, `참은 기록 ${s.jar.length}개`, `산 기록 ${s.bought.length}개`, ...(s.goal ? ['목표 1개'] : [])].join(' · ');
 const isEmptyState = s => !s.wait.length && !s.jar.length && !s.bought.length && !s.goal;
 function backupHTML() {
-  const ask = bk.pending ? `
+  const empty = isEmptyState(state), P = bk.pending;
+  const ask = P ? `
       <div class="bk-ask" role="group" aria-labelledby="bk-q">
-        <p id="bk-q">백업에는 <b>${countText(bk.pending)}</b>가 있어요. 이 브라우저에도 ${countText(state)}가 있어요. 어떻게 할까요?</p>
-        <div class="btns">
-          <button class="btn btn-save btn-sm" type="button" data-j="bk-merge">합치기</button>
-          <button class="btn btn-sm" type="button" data-j="bk-replace">백업으로 바꾸기</button>
+        <p id="bk-q">백업에는 <b>${countText(P.data)}</b>가 있어요.${P.bad ? ` 형식이 맞지 않는 기록 ${P.bad}건은 빼고 가져와요.` : ''}${empty ? ' 가져올까요?' : ` 이 브라우저에도 ${countText(state)}가 있어요. 어떻게 할까요?`}</p>
+        <div class="btns">${empty
+          ? '<button class="btn btn-save btn-sm" type="button" data-j="bk-new">가져오기</button>'
+          : '<button class="btn btn-save btn-sm" type="button" data-j="bk-merge">합치기</button><button class="btn btn-sm" type="button" data-j="bk-replace">백업으로 바꾸기</button>'}
           <button class="btn btn-ghost btn-sm" type="button" data-j="bk-cancel">그만두기</button>
         </div>
-        <p class="hint">합치기는 두 기록을 모두 남기고, 같은 기록은 한 번만 넣어요. 바꾸기는 지금 이 브라우저의 기록을 지우고 백업 내용으로 바꿔요.</p>
+        ${empty ? '' : '<p class="hint">합치기는 두 기록을 모두 남기고, 같은 기록은 한 번만 넣어요. 같은 보류가 양쪽에 있으면 더 나중까지 연장된 쪽을 따라요. 바꾸기는 지금 이 브라우저의 기록을 지우고 백업 내용으로 바꿔요.</p>'}
       </div>` : '';
   const paste = bk.paste && !bk.pending ? `
       <form class="bk-form" id="bk-form">
@@ -579,32 +580,94 @@ function renderJar() {
 // 파일은 사람이 읽을 수 있는 JSON, 코드는 메신저에 붙여도 따옴표가 바뀌지 않게 JRS1. + base64url(JSON)
 const backupData = () => ({ app: 'jirumsin', kind: 'backup', v: 1, savedAt: new Date().toISOString(), wait: state.wait, jar: state.jar, bought: state.bought, goal: state.goal });
 const BK_BAD = '지름신 퇴치소 백업 형식이 아니에요. 복사한 코드나 파일 내용 전체를 넣었는지 확인해 주세요.';
+// 파일과 붙여 넣기에 같은 한도를 쓴다: 백업 내용(UTF-8) 5MB. 코드는 풀기 전 글자 수와 푼 뒤 크기를 따로 본다.
+const BK_MAX = 5e6;
+const BK_BIG = '백업이 너무 커요(5MB 넘음). 지름신 퇴치소에서 만든 백업인지 확인해 주세요.';
+const BK_LISTS = ['wait', 'jar', 'bought'];
+// 가져올 기록 한 건이 쓸 만한지 본다. 이름·금액·날짜가 맞지 않으면 그 건은 빼고, 몇 건을 뺐는지 적용 전에 알린다.
+function backupRowOk(x, kind) {
+  const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+  if (typeof x.name !== 'string' || !x.name.trim() || (x.id != null && typeof x.id !== 'string')) return false;
+  if (!num(x.amount, 0, 1e13) || !num(x.at, Date.UTC(2020, 0, 1), Date.now() + 864e5)) return false;
+  if (kind === 'wait' && (!num(x.until, x.at, x.at + 400 * 864e5) || (x.type != null && !REC_TYPES.includes(x.type)))) return false;
+  return true;
+}
+// 받아들이는 형식은 둘이다.
+// ① 이 앱이 만든 백업: { app: 'jirumsin', kind: 'backup', v: 1, wait, jar, bought, goal }
+// ② 판 표시 없는 옛 형식: localStorage의 jirumsin.v1 값을 그대로 옮긴 { wait, jar, bought, goal }. ①과 같은 규칙으로 기록을 검사한다.
+// 두 형식 모두 목록 칸이 있으면 배열이어야 하고, 아니면 통째로 거부한다.
 function parseBackup(text) {
-  const t = String(text || '').replace(/^﻿/, '').trim();
+  let t = String(text || '');
+  if (t.length > Math.ceil(BK_MAX * 4 / 3) + 64) return { err: BK_BIG };
+  t = t.replace(/^﻿/, '').trim();
   if (!t) return { err: '붙여 넣은 내용이 비어 있어요.' };
   let o;
-  try { o = /^JRS1\./.test(t) ? JSON.parse(b64u.dec(t.slice(5).replace(/\s+/g, ''))) : JSON.parse(t); } catch (e) { return { err: BK_BAD }; }
+  try {
+    if (/^JRS1\./.test(t)) {
+      const body = t.slice(5).replace(/\s+/g, '');
+      if (Math.floor(body.length * 3 / 4) > BK_MAX) return { err: BK_BIG };
+      const json = b64u.dec(body);
+      if (json.length > BK_MAX) return { err: BK_BIG };
+      o = JSON.parse(json);
+    } else {
+      if (t.length > BK_MAX || new TextEncoder().encode(t).length > BK_MAX) return { err: BK_BIG };
+      o = JSON.parse(t);
+    }
+  } catch (e) { return { err: BK_BAD }; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return { err: BK_BAD };
-  if (o.app != null && o.app !== 'jirumsin') return { err: BK_BAD };
-  if (o.v != null && o.v !== 1) return { err: '이 앱보다 새 버전에서 만든 백업이라 읽을 수 없어요. 페이지를 새로 고친 뒤 다시 해 주세요.' };
-  if (!['wait', 'jar', 'bought'].some(k => Array.isArray(o[k])) && !o.goal) return { err: BK_BAD };
-  const data = cleanState(o);
-  if (isEmptyState(data)) return { err: '백업에 옮길 기록이 없어요.' };
-  return { data };
+  if ('app' in o || 'kind' in o || 'v' in o) {
+    if (o.app !== 'jirumsin' || o.kind !== 'backup') return { err: BK_BAD };
+    if (Number.isInteger(o.v) && o.v > 1) return { err: '이 앱보다 새 버전에서 만든 백업이라 읽을 수 없어요. 페이지를 새로 고친 뒤 다시 해 주세요.' };
+    if (o.v !== 1) return { err: '알 수 없는 백업 버전이에요. 지름신 퇴치소에서 만든 백업인지 확인해 주세요.' };
+  }
+  if (BK_LISTS.some(k => k in o && o[k] != null && !Array.isArray(o[k]))) return { err: BK_BAD };
+  if (!BK_LISTS.some(k => Array.isArray(o[k])) && !o.goal) return { err: BK_BAD };
+  let bad = 0;
+  const pick = {};
+  for (const k of BK_LISTS) {
+    const list = Array.isArray(o[k]) ? o[k] : [];
+    const ok = list.filter(x => backupRowOk(x, k));
+    bad += list.length - ok.length;
+    pick[k] = ok;
+  }
+  pick.goal = o.goal == null ? null : o.goal;
+  const data = cleanState(pick);
+  if (o.goal != null && !data.goal) bad++;
+  if (isEmptyState(data)) return { err: bad ? `형식이 맞지 않는 기록 ${bad}건뿐이라 가져올 게 없어요.` : '백업에 옮길 기록이 없어요.' };
+  return { data, bad };
 }
+// 같은 id는 같은 기록이다. 보류는 더 많이 연장했거나(ext), 같으면 더 늦게 끝나는 쪽을 최신으로 본다.
 function mergeState(cur, add) {
-  const byId = (a, b) => { const ids = new Set(a.map(x => x.id)); return [...a, ...b.filter(x => !ids.has(x.id))].sort((p, q) => q.at - p.at); };
-  return { wait: byId(cur.wait, add.wait), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal };
+  const newer = (p, q) => (q.ext || 0) > (p.ext || 0) || ((q.ext || 0) === (p.ext || 0) && q.until > p.until);
+  let updated = 0;
+  const byId = (a, b, kind) => {
+    const map = new Map(a.map(x => [x.id, x]));
+    for (const x of b) {
+      const had = map.get(x.id);
+      if (!had) map.set(x.id, x);
+      else if (kind === 'wait' && newer(had, x)) { map.set(x.id, x); updated++; }
+    }
+    return [...map.values()].sort((p, q) => q.at - p.at);
+  };
+  const out = { wait: byId(cur.wait, add.wait, 'wait'), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal };
+  out.updated = updated;
+  return out;
 }
-function applyBackup(data, how) {
-  const before = state;
-  state = how === 'merge' ? mergeState(state, data) : data;
+function applyBackup(p, how) {
+  const before = state, merged = how === 'merge' ? mergeState(state, p.data) : null;
+  if (merged) { const { updated, ...rest } = merged; state = rest; } else state = p.data;
   bk.pending = null; bk.paste = false; bk.err = '';
   jarAsk = null; waitAsk = null;
   track('backup', { action: 'import', how });
-  saveState(); renderJar(); renderDue(false);
-  const added = ['wait', 'jar', 'bought'].reduce((s, k) => s + state[k].length - (how === 'merge' ? before[k].length : 0), 0);
-  const msg = how !== 'merge' ? `백업을 가져왔어요. ${countText(state)}예요.` : added ? `백업을 합쳤어요. 새 기록 ${added}개를 더했어요.` : '백업을 합쳤어요. 이미 다 있는 기록이라 새로 더한 건 없어요.';
+  saveState(); renderJar(); renderDue();
+  const added = BK_LISTS.reduce((s, k) => s + state[k].length - (merged ? before[k].length : 0), 0);
+  const parts = [];
+  if (merged) {
+    if (added) parts.push(`새 기록 ${added}개를 더했어요`);
+    if (merged.updated) parts.push(`보류 ${merged.updated}개를 백업의 새 종료 시각으로 맞췄어요`);
+  }
+  const msg = !merged ? `백업을 가져왔어요. ${countText(state)}예요.` : parts.length ? `백업을 합쳤어요. ${parts.join('. ')}.` : '백업을 합쳤어요. 이미 다 있는 기록이라 바뀐 건 없어요.';
   toast(msg); say(msg);
   $('[data-j="bk-open"]').focus();
 }
@@ -612,11 +675,11 @@ function takeBackup(text) {
   const r = parseBackup(text);
   if (r.err) { bk.err = r.err; bk.pending = null; renderJar(); const ta = $('#bk-text'); (ta || $('[data-j="bk-open"]')).focus(); return; }
   bk.err = '';
-  // 이 브라우저에 기록이 없으면 덮어쓸 것도 없으니 바로 가져온다
-  if (isEmptyState(state)) { applyBackup(r.data, 'new'); return; }
-  bk.pending = r.data;
+  // 이 브라우저에 기록이 없고 뺄 건도 없으면 덮어쓸 것이 없으니 바로 가져온다
+  if (isEmptyState(state) && !r.bad) { applyBackup(r, 'new'); return; }
+  bk.pending = r;
   renderJar();
-  $('[data-j="bk-merge"]').focus();
+  $(isEmptyState(state) ? '[data-j="bk-new"]' : '[data-j="bk-merge"]').focus();
 }
 async function exportBackup(how) {
   if (isEmptyState(state)) { toast('아직 옮길 기록이 없어요.'); return; }
@@ -635,7 +698,7 @@ function onJarChange(ev) {
   if (ev.target.id !== 'bk-input') return;
   const f = ev.target.files && ev.target.files[0];
   if (!f) return;
-  if (f.size > 5e6) { bk.err = '백업 파일이 너무 커요. 지름신 퇴치소에서 저장한 파일인지 확인해 주세요.'; renderJar(); $('[data-j="bk-open"]').focus(); return; }
+  if (f.size > BK_MAX) { bk.err = BK_BIG; renderJar(); $('[data-j="bk-open"]').focus(); return; }
   const read = f.text ? f.text() : new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
   read.then(takeBackup, () => { bk.err = '파일을 읽지 못했어요. 다시 골라 주세요.'; renderJar(); $('[data-j="bk-open"]').focus(); });
 }
@@ -649,7 +712,7 @@ function onJarClick(ev) {
   if (act === 'bk-paste') { bk.paste = !bk.paste; bk.err = ''; bk.pending = null; renderJar(); (bk.paste ? $('#bk-text') : $('[data-j="bk-paste"]')).focus(); return; }
   if (act === 'bk-paste-close') { bk.paste = false; bk.err = ''; renderJar(); $('[data-j="bk-paste"]').focus(); return; }
   if (act === 'bk-cancel') { bk.pending = null; renderJar(); $('[data-j="bk-open"]').focus(); say('가져오기를 그만뒀어요.'); return; }
-  if (act === 'bk-merge' || act === 'bk-replace') { if (bk.pending) applyBackup(bk.pending, act === 'bk-merge' ? 'merge' : 'replace'); return; }
+  if (act === 'bk-merge' || act === 'bk-replace' || act === 'bk-new') { if (bk.pending) applyBackup(bk.pending, act === 'bk-merge' ? 'merge' : act === 'bk-new' ? 'new' : 'replace'); return; }
   const li = b.closest('li');
   if (!li) return;
   const id = li.dataset.id, again = key => { const row = $$('[data-id]', view).find(x => x.dataset.id === id), t = row && $(`[data-j="${key}"]`, row); if (t) t.focus(); };
