@@ -14,6 +14,11 @@
     <div class="intro">
       <h2>결제 버튼 누르기 전에,<br><em>지름신</em>부터 확인하세요</h2>
       <p>물건, 구독, 명품, 주식까지. 세계에서 몇 %가 가지고 있는지, 왜 갖고 싶은지, 진짜 얼마인지 따져 드려요.</p>
+      <ol class="steps" aria-label="이렇게 써요">
+        <li><b>신고서</b> <span>사고 싶은 걸 적고</span></li>
+        <li><b>판정 도장</b> <span>충동 지수와 영수증을 받고</span></li>
+        <li><b>보류·저금</b> <span>참으면 저금통, 미루면 보류함으로</span></li>
+      </ol>
     </div>
 
     <section class="slip" aria-labelledby="slip-title">
@@ -85,9 +90,12 @@
   </section>
 
   <footer class="foot">
-    <p>보유율·가격·하락폭은 공개 자료와 업계 추정치를 바탕으로 한 대략적인 값이라 실제와 다를 수 있어요.</p>
-    <p>주식·코인 분석은 투자 권유가 아니에요. 충동적인 결정을 막기 위한 위험 점검표예요.</p>
-    <p>보류함과 저금통 기록은 지금 쓰는 브라우저에만 저장돼요.<span id="stats-note" hidden> 입력한 내용은 보내지 않고, 익명 사용 통계만 모아요.</span></p>
+    <p class="foot-brand"><span class="seal seal-sm" aria-hidden="true">퇴치</span>지름신 퇴치소 · 결제 전에 한 번 더 따져 보는 곳</p>
+    <dl class="foot-notes">
+      <div><dt>숫자</dt><dd>보유율·가격·하락폭은 공개 자료와 업계 추정치를 바탕으로 한 대략적인 값이라 실제와 다를 수 있어요.</dd></div>
+      <div><dt>투자</dt><dd>주식·코인 분석은 투자 권유가 아니에요. 충동적인 결정을 막기 위한 위험 점검표예요.</dd></div>
+      <div><dt>기록</dt><dd>보류함과 저금통 기록은 지금 쓰는 브라우저에만 저장돼요.<span id="stats-note" hidden> 입력한 내용은 보내지 않고, 익명 사용 통계만 모아요.</span></dd></div>
+    </dl>
   </footer>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
