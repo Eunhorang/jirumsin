@@ -95,16 +95,20 @@ function aiPrompt(a) {
 
 const numIn = (v, lo, hi) => (typeof v === 'number' && isFinite(v) && v >= lo && v <= hi) ? v : null;
 const str = (v, max = 400) => (typeof v === 'string' && v.trim()) ? v.trim().slice(0, max) : null;
+// '통과'면 판정 문장과 편지는 앱 규칙의 문장을 쓴다. Claude가 준 문장은 통과가 아닐 때만 쓴다(꾸짖는 말이 통과에 붙지 않게).
+function applyVerdictText(a) {
+  const ok = a.level.key === 'ok';
+  a.line = !ok && a.aiLine ? a.aiLine : a.level.line;
+  a.ai.letter = !ok && !!a.aiLetter;
+  a.letter = a.ai.letter ? a.aiLetter : localLetter(a);
+}
 function recompute(a) {
-  const wasOk = a.level.key === 'ok';
   computeMoney(a);
   scoreAndLevel(a);
-  if (!a.ai.verdict) a.line = a.level.line;
-  // Claude가 가격·종류를 바꿔 통과 여부가 달라지면, 심리·이유·편지도 새 판정에 맞게 다시 그린다
-  if (wasOk !== (a.level.key === 'ok')) {
-    if (!a.ai.letter) a.letter = localLetter(a);
-    renderPsych(a); renderReasons(a); renderLetter(a);
-  }
+  applyVerdictText(a);
+  // 가격·종류·감가가 바뀌면 기본 이유(첫해 하락률 등)도 새 값으로 다시 만든다. Claude가 이유를 줬다면 그걸 둔다.
+  if (!a.ai.reasons) a.reasons = localReasons(a);
+  renderPsych(a); renderReasons(a); renderLetter(a);
 }
 function applyAI(a, o) {
   switch (o.k) {
@@ -134,9 +138,10 @@ function applyAI(a, o) {
     case 'verdict': {
       const line = str(o.line, 90), want = str(o.want, 40);
       if (!line && !want) return false;
-      if (line) a.line = line;
+      if (line) a.aiLine = line;
       if (want) a.want = want;
-      a.ai.verdict = true; renderVerdict(a, false); renderPsych(a); flash('sec-verdict');
+      applyVerdictText(a);
+      a.ai.verdict = true; renderVerdict(a, false); renderPsych(a); renderLetter(a); flash('sec-verdict');
       return true;
     }
     case 'reasons': {
@@ -183,7 +188,7 @@ function applyAI(a, o) {
     case 'letter': {
       const t = str(o.text, 700);
       if (!t) return false;
-      a.letter = t; a.ai.letter = true; renderLetter(a); flash('sec-letter');
+      a.aiLetter = t; applyVerdictText(a); renderLetter(a); flash('sec-letter');
       return true;
     }
   }
