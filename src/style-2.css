@@ -13,6 +13,8 @@
 /* 신고서를 고친 뒤에는 '이전 결과' 안내가 화면 위에 붙어 따라오고, 부적 색을 빼서 지난 결과임을 보여 준다(글자 대비는 그대로) */
 .status[data-kind="stale"] { position: sticky; top: 8px; z-index: 6; box-shadow: var(--shadow); border-color: var(--field); }
 .status[data-kind="stale"] ~ .rgrid .charm { filter: grayscale(1); }
+/* 노랑 부적 위에서는 파란 초점선이 묻혀서(어두운 모드 1.25:1) 부적 먹색으로 바꾼다(밝은 11.35:1, 어두운 9.53:1) */
+.charm :focus-visible { outline-color: var(--charm-ink); }
 .spin { width: 15px; height: 15px; flex: none; border: 2px solid var(--rule); border-top-color: var(--red); border-radius: 50%; animation: spin .8s linear infinite; }
 .rgrid {
   display: grid;
@@ -240,7 +242,8 @@
 .hold { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }
 .hold select { background: var(--paper-2); border: 1.5px solid var(--field); border-radius: var(--r-sm); padding: 8px 8px; font-size: var(--t-sm); }
 .buy-panel { background: var(--paper); border-radius: var(--r-md); border: 1px solid var(--rule); padding: 18px; display: grid; gap: 12px; }
-.buy-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.buy-panel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.buy-panel .check { min-height: 44px; } /* 체크 상자만이 아니라 줄 전체를 44px 높이로 누를 수 있게 */
 /* 결과 맨 아래: 다른 물건을 따지러 신고서로 돌아가는 길 */
 .again { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 16px 2px; border-top: 2px dotted var(--field); }
 .again p { font-weight: 700; display: grid; gap: 2px; }
