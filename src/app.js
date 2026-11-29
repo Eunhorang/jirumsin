@@ -849,6 +849,8 @@ function start() {
     const b = ev.target.closest('[data-act]');
     if (!b || !current) return;
     const a = current, act = b.dataset.act;
+    // 신고서를 비운 뒤의 이전 결과로는 새로 기록하지 않는다(되돌리기·복사·이미지는 그대로 된다)
+    if (a.retired && ['resist', 'hold', 'buy', 'bought'].includes(act)) { toast('새 신고서를 쓰는 중이에요. 이 결과로 기록하려면 다시 분석해 주세요.'); return; }
     if (act === 'resist' || act === 'hold' || act === 'bought') track('decide', { action: act });
     else if (act === 'copy' || act === 'card') track('share', { how: act });
     else if (act === 'mine') track('shared_mine');
@@ -899,7 +901,7 @@ function start() {
       // 링크로 받은 결과를 보던 사람이 자기 것을 적도록 신고서를 비우고 품목 칸으로 데려간다.
       // render.js에 '다른 것 따져 보기'(newSlip, 시급은 남김)가 있으면 같은 길을 쓴다.
       if (typeof newSlip === 'function') { newSlip(); return; }
-      resetForm();
+      resetForm(); retireResult();
       $('.slip').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
       $('#item').focus({ preventScroll: true });
     }
@@ -984,6 +986,18 @@ function showSharedResult() {
     $('#result').scrollIntoView({ block: 'start' });
     $('#sec-verdict h2').focus({ preventScroll: true });
   });
+}
+// 새 신고서로 넘어갈 때 아래의 이전 결과를 잠근다: 진행 중인 Claude 분석을 멈추고, 결정 버튼을 끄고, '이전 결과'로 표시한다
+function retireResult() {
+  const a = current;
+  if (!a || a.retired) return;
+  a.retired = true;
+  if (ai.ctl) ai.ctl.abort();
+  if (ai.chatCtl) ai.chatCtl.abort();
+  setStatus('stale');
+  $$('#actions [data-act="resist"], #actions [data-act="hold"], #actions [data-act="buy"], #actions select, #buy-panel button, #buy-panel input').forEach(el => { el.disabled = true; });
+  const panel = $('#buy-panel');
+  if (panel) panel.hidden = true;
 }
 function resetForm() {
   fillForm({ item: '', price: null, type: 'auto', reasons: [], since: SINCE[1][0], similar: false });

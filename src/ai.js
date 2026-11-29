@@ -191,7 +191,7 @@ function applyAI(a, o) {
 }
 function applyLine(a, ln) {
   const s = ln.trim().replace(/^```(json)?/, '').replace(/```$/, '').trim();
-  if (!s.startsWith('{') || current !== a) return false;
+  if (!s.startsWith('{') || current !== a || a.retired) return false;
   try { return applyAI(a, JSON.parse(s)); } catch (e) { return false; }
 }
 
@@ -206,16 +206,16 @@ async function runAI(a) {
     const lines = (pending + delta).split('\n');
     pending = lines.pop();
     for (const ln of lines) if (applyLine(a, ln)) got++;
-    if (got && current === a) setStatus('ai-stream', got);
+    if (got && current === a && !a.retired) setStatus('ai-stream', got);
   };
   try {
     await ai.fn(aiPrompt(a), { onText: eat, signal: ctl.signal, modelTier: 'default' });
     if (pending.trim() && applyLine(a, pending)) got++;
-    if (current !== a) return;
+    if (current !== a || a.retired) return;
     setStatus(got ? 'ai-done' : 'ai-empty');
     if (got) showChat(a);
   } catch (e) {
-    if (current !== a) return;
+    if (current !== a || a.retired) return;
     const code = e && e.code;
     if (code === 'cancelled') { setStatus(got ? 'ai-partial' : 'local'); return; }
     if (AI_GONE.includes(code)) { ai.blocked = true; updateAIControls(); setStatus('ai-off'); return; }
