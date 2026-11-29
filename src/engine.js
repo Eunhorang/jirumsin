@@ -71,7 +71,7 @@ function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = 
 /* ── 품목 찾기 ───────────────────────────── */
 const KB = ITEMS.map(([id, kw, label, cat, own, low, high, kr, price, basis, extra]) =>
   ({ id, kws: kw.split('|').map(norm).filter(Boolean), label, cat, own, low, high, kr, price, basis, ...(extra || {}),
-    notRe: extra && extra.not ? new RegExp(extra.not.split('|').map(norm).join('|')) : null }));
+    nots: extra && extra.not ? extra.not.split('|').map(norm) : null }));
 const WORDS = {
   invest: /주식|주가|종목|매수|투자|etf|코인|상장|공모|배당|채권|펀드|주주/,
   sub: /구독|멤버십|요금제|월정액|정기결제|이용권/,
@@ -83,18 +83,41 @@ function detectWords(n) {
   for (const t of ['invest', 'sub', 'luxury', 'exp']) if (WORDS[t].test(n)) return t;
   return null;
 }
-// 품목 찾기 규칙(가장 긴 낱말이 이긴다)에 세 가지 예외를 둔다.
-// ① acc(기기 액세서리): 케이스·충전기·필름처럼 액세서리 낱말이 있으면 기기 이름이 더 길어도 액세서리다('아이폰 17 케이스').
-//    명품·보석 브랜드나 자동차와 겹치면 그쪽이 먼저다('샤넬 케이스', '전기차 충전기').
+// 품목 찾기: 기본은 가장 긴 낱말이 이긴다. 그 위에 규칙 세 가지를 둔다.
+// ① 부속품: 이름의 머리(마지막 낱말)가 부속품 낱말이면 본체가 아니라 기기 액세서리다(data-items.js의 ACC_WORDS).
+//    본체 값을 쓰는 건 ACC_KEEP에 적은 조합과 ACC_KEEP_TYPES(명품·보석 브랜드)뿐이다.
 // ② weak: 'luxury'(가방·신발): 명품·보석 브랜드가 함께 맞으면 브랜드가 먼저고('샤넬 숄더백'), 다른 품목과 같은 길이면 진다('캠핑 가방').
-// ③ not: 이 낱말이 함께 있으면 그 항목은 고르지 않는다('헤어 스타일러'는 의류관리기가 아니다).
-const ACC_OVER = new Set(['phone', 'device', 'console', 'appliance', 'hobby', 'generic']);
+// ③ not: 이 낱말이 따로 쓰이거나 다른 품목 이름 앞에 붙으면 그 항목은 고르지 않는다('헤어 스타일러', '헤어스타일러').
+//    낱말 경계로 본다: '헤어라인'의 '헤어'는 걸리지 않는다.
+const ACC_WORDS_N = ACC_WORDS.split('|').map(norm).sort((p, q) => q.length - p.length);
+const ACC_ENTRY = KB.find(e => e.acc);
+const ALL_KWS = new Set(KB.flatMap(e => e.kws));
+const BODY_KWS = KB.filter(e => !e.acc).flatMap(e => e.kws);
+// 낱말로 나누고, 끝에 붙은 수량('2개', '3세트')은 머리로 보지 않는다
+function tokensOf(text) {
+  const t = String(text || '').toLowerCase().split(/[\s,·/()[\]+]+/).map(norm).filter(Boolean);
+  while (t.length > 1 && /^\d+(개|세트|장|매|ea|pcs)?$/.test(t[t.length - 1])) t.pop();
+  return t;
+}
+// 머리 낱말이 부속품이면 그 부속품 낱말을 돌려준다. 붙여 쓴 경우는 앞부분이 본체 이름일 때만 인정한다('스틸케이스', '후지필름'은 아니다).
+function accHead(tokens) {
+  const h = tokens[tokens.length - 1] || '';
+  for (const w of ACC_WORDS_N) {
+    if (h === w) return w;
+    if (h.length > w.length && h.endsWith(w)) {
+      const p = h.slice(0, -w.length);
+      if (p === '폰' || BODY_KWS.some(k => p.startsWith(k))) return w;
+    }
+  }
+  return null;
+}
+const notHit = (e, tokens) => !!e.nots && tokens.some(t => e.nots.some(w => t === w || (t.startsWith(w) && ALL_KWS.has(t.slice(w.length)))));
 function classify(text, choice) {
-  const n = norm(text);
+  const n = norm(text), tokens = tokensOf(text);
   const hint = choice !== 'auto' ? choice : detectWords(n);
   const hits = [];
   for (const e of KB) {
-    if (e.notRe && e.notRe.test(n)) continue;
+    if (notHit(e, tokens)) continue;
     let kw = '';
     for (const k of e.kws) if (k.length > kw.length && n.includes(k)) kw = k;
     if (!kw) continue;
@@ -103,17 +126,17 @@ function classify(text, choice) {
     if (hint) score += t === hint ? 6 : isNear(t, hint) ? 0 : -6;
     hits.push({ e, kw, len, score, t });
   }
-  let best = null;
-  for (const h of hits) if (!best || h.score > best.score) best = h;
-  if (best) {
-    const lux = hits.filter(h => h.t === 'luxury' && !h.e.weak && !h.e.acc).sort((p, q) => q.len - p.len)[0];
-    const acc = hits.find(h => h.e.acc);
-    // 액세서리보다 앞서는 것: 명품·보석 브랜드, 그리고 기기가 아닌 품목(자동차 등)
-    const strong = hits.filter(h => !h.e.acc && !h.e.weak && !ACC_OVER.has(h.e.cat)).sort((p, q) => q.score - p.score)[0];
-    if (best.e.weak === 'luxury' && lux) best = lux;
-    else if (best.e.acc && (lux || strong)) best = lux || strong;
-    // 액세서리 낱말이 이긴 품목 낱말 안에 들어 있으면('스틸케이스', '후지필름') 액세서리가 아니다
-    else if (acc && best !== acc && !lux && ACC_OVER.has(best.e.cat) && !best.kw.includes(acc.kw) && (!hint || acc.t === hint || isNear(acc.t, hint))) best = acc;
+  const top = list => list.reduce((b, h) => (!b || h.score > b.score ? h : b), null);
+  let best;
+  const acc = accHead(tokens);
+  if (acc) {
+    const bodies = hits.filter(h => !h.e.acc);
+    const keep = top(bodies.filter(h => ACC_KEEP_TYPES.includes(h.t) || ACC_KEEP.some(([w, ids]) => norm(w) === acc && ids.includes(h.e.id))));
+    best = keep || { e: ACC_ENTRY };
+  } else {
+    best = top(hits);
+    const lux = top(hits.filter(h => h.t === 'luxury' && !h.e.weak));
+    if (best && best.e.weak === 'luxury' && lux) best = lux;
   }
   let entry = best ? best.e : null;
   let type = choice !== 'auto' ? choice : entry ? CATS[entry.cat].type : hint || 'goods';

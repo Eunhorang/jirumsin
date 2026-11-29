@@ -117,7 +117,9 @@ function applyAI(a, o) {
   switch (o.k) {
     case 'meta': {
       let changed = false;
-      const retype = a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type;
+      let retype = a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type;
+      // 사용자가 적은 금액이 새 종류의 금액 한도(구독은 1년 치 1조 원)를 넘으면 종류를 바꾸지 않는다
+      if (retype && a.priceSource === 'user' && a.price > priceLimit(o.type)) retype = false;
       // Claude가 준 가격도 앱 전체 금액 한도(구독은 1년 치 기준) 안에서만 쓴다
       const p = numIn(o.price, 100, priceLimit(retype ? o.type : a.type));
       if (a.priceSource !== 'user' && p) { a.price = p; a.priceSource = 'ai'; changed = true; }
@@ -272,28 +274,29 @@ function chatRules(a) {
 async function sendChat(a) {
   const box = $('#chat-in'), text = box.value.trim();
   if (!text || ai.chatBusy || !ai.fn || a.retired || current !== a) return; // 새 신고서로 넘어간 이전 결과로는 담판을 새로 열지 않는다
-  ai.turns.push({ role: 'user', content: text });
+  // 이 요청의 버튼·대화만 고친다. 그사이 새 결과가 그려져도 새 결과의 담판 버튼과 대화 기록은 건드리지 않는다.
+  const turns = ai.turns, btn = $('#chat-go');
+  turns.push({ role: 'user', content: text });
   box.value = '';
   const msgs = $('#msgs');
   msgs.insertAdjacentHTML('beforeend', `<div class="msg me">${esc(text)}</div><div class="msg ai">생각하는 중…</div>`);
   const bubble = msgs.lastElementChild;
-  ai.chatBusy = true; $('#chat-go').disabled = true;
+  ai.chatBusy = true; btn.disabled = true;
   const ctl = new AbortController();
   ai.chatCtl = ctl;
   try {
-    const { text: reply } = await ai.fn([{ role: 'user', content: chatRules(a) }, ...ai.turns.slice(-8)], {
+    const { text: reply } = await ai.fn([{ role: 'user', content: chatRules(a) }, ...turns.slice(-8)], {
       cache: false, signal: ctl.signal, modelTier: 'default', onText: ({ text: t }) => { bubble.textContent = t; },
     });
     bubble.textContent = reply;
-    ai.turns.push({ role: 'assistant', content: reply });
+    turns.push({ role: 'assistant', content: reply });
   } catch (e) {
-    ai.turns.pop();
+    turns.pop();
     const code = e && e.code;
     bubble.textContent = (e && e.text) || ({ rate_limited: '요청이 많아요. 잠시 뒤에 다시 보내 주세요.', cancelled: '멈췄어요.', not_granted: 'Claude 사용이 허락되지 않았어요.' }[code] || '답을 받지 못했어요. 다시 보내 주세요.');
     if (AI_GONE.includes(code)) { ai.blocked = true; updateAIControls(); }
   } finally {
-    ai.chatBusy = false;
-    const b = $('#chat-go');
-    if (b) b.disabled = !!a.retired;
+    if (ai.chatCtl === ctl) { ai.chatBusy = false; ai.chatCtl = null; }
+    if (btn.isConnected) btn.disabled = !!a.retired || current !== a;
   }
 }
