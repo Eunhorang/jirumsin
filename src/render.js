@@ -400,6 +400,7 @@ function renderActions(a) {
     <p class="lead">필요한 소비라면 괜찮아요. 아래만 확인하고 사세요.</p>
     <ul>${checks.map((t, i) => `<li><label class="check"><input type="checkbox" id="chk-${i}"> ${esc(t)}</label></li>`).join('')}</ul>
     <div><button class="btn" type="button" data-act="bought">샀다고 기록하기</button></div>`;
+  lockDecisions(a); // app.js: 새 신고서로 넘어간 이전 결과면 다시 그린 버튼도 끈다
 }
 // 분석이 도움이 됐는지 묻는다. 통계가 붙은 Pages판에서 직접 돌린 분석에만 있고(첫 화면 예시에는 없다), 한 분석에 한 번만 받는다.
 function renderFeedback(a) {

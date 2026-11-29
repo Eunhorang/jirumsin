@@ -48,7 +48,10 @@ function sharedNote(a) {
   let t = '친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.';
   if (sh.why === 'c') t += ` 친구 화면은 Claude 정밀 분석${diff ? `(충동 지수 ${sh.score}점)` : ''}을 거친 결과였는데, 링크에는 그 분석이 담기지 않아 앱에 담긴 통계로 다시 계산했어요.`;
   else if (diff && sh.why === 'w') t += ` 친구는 자기 시급으로 계산해서 충동 지수가 친구 화면(${sh.score}점)과 달라요.`;
-  else if (diff) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 그 뒤 앱의 통계가 바뀌어 조금 다를 수 있어요.`;
+  // 2판은 보낸 쪽이 원인을 알려 주므로, 원인이 없는데 다르면 그 뒤 앱이 바뀐 경우뿐이다
+  else if (diff && sh.ver === 2) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 그 뒤 앱의 통계나 기준값(최저임금 등)이 바뀌어 조금 달라요.`;
+  // 1판 링크는 원인을 담지 않아서 가능한 원인을 모두 알린다
+  else if (diff) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 친구가 넣은 시급, Claude 정밀 분석, 그 뒤 바뀐 앱의 통계나 기준값 가운데 무엇 때문인지는 이 링크로는 알 수 없어요.`;
   return t;
 }
 function aiPrompt(a) {
@@ -114,9 +117,11 @@ function applyAI(a, o) {
   switch (o.k) {
     case 'meta': {
       let changed = false;
-      const p = numIn(o.price, 100, 1e11);
+      const retype = a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type;
+      // Claude가 준 가격도 앱 전체 금액 한도(구독은 1년 치 기준) 안에서만 쓴다
+      const p = numIn(o.price, 100, priceLimit(retype ? o.type : a.type));
       if (a.priceSource !== 'user' && p) { a.price = p; a.priceSource = 'ai'; changed = true; }
-      if (a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type) {
+      if (retype) {
         a.type = o.type; a.cat = GENERIC_CAT[o.type]; a.cost = costParams({ cat: a.cat, entry: null }); changed = true;
       }
       if (changed) { recompute(a); renderVerdict(a, false); renderReceipt(a); renderCurve(a); renderActions(a); flash('sec-receipt'); }
@@ -266,7 +271,7 @@ function chatRules(a) {
 }
 async function sendChat(a) {
   const box = $('#chat-in'), text = box.value.trim();
-  if (!text || ai.chatBusy || !ai.fn) return;
+  if (!text || ai.chatBusy || !ai.fn || a.retired || current !== a) return; // 새 신고서로 넘어간 이전 결과로는 담판을 새로 열지 않는다
   ai.turns.push({ role: 'user', content: text });
   box.value = '';
   const msgs = $('#msgs');
@@ -289,6 +294,6 @@ async function sendChat(a) {
   } finally {
     ai.chatBusy = false;
     const b = $('#chat-go');
-    if (b) b.disabled = false;
+    if (b) b.disabled = !!a.retired;
   }
 }
