@@ -424,7 +424,7 @@ function renderWait() {
 // 보류가 끝나는 때를 캘린더 알림으로 넣는 .ics(RFC 5545). 서버 푸시 없이 휴대폰·컴퓨터 캘린더가 알려 준다.
 function icsText(w) {
   const t = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const escT = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const escT = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
   // 한 줄은 75바이트(UTF-8)를 넘지 않게 접는다. 이어지는 줄은 빈칸 하나로 시작한다.
   const fold = line => {
     const enc = new TextEncoder(), out = [];
@@ -437,10 +437,11 @@ function icsText(w) {
     out.push(cur);
     return out.join('\r\n ');
   };
+  // 개인 일정 가져오기라 METHOD(iTIP)는 쓰지 않는다. METHOD:PUBLISH를 쓰면 ORGANIZER도 있어야 한다(RFC 5546).
   const url = `${APP_URL}#wait`, title = `보류 끝: ${w.name}`;
   const desc = `${fmtDate(w.at)}에 보류한 ${w.name}(${krw(w.amount)}${w.type === 'sub' ? ', 1년 치' : ''})의 보류 시간이 끝났어요. 아직도 사고 싶은지 지름신 퇴치소 보류함에서 확인해 보세요.\n${url}`;
   return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jirumsin.com//Jirumsin Hold Reminder//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jirumsin.com//Jirumsin Hold Reminder//KO', 'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT', `UID:hold-${w.id}@jirumsin.com`, `SEQUENCE:${w.ext || 0}`, `DTSTAMP:${t(Date.now())}`,
     `DTSTART:${t(w.until)}`, `DTEND:${t(w.until + 15 * 60e3)}`, `SUMMARY:${escT(title)}`, `DESCRIPTION:${escT(desc)}`, `URL:${url}`, 'TRANSP:TRANSPARENT',
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escT(title)}`, 'TRIGGER:PT0M', 'END:VALARM',
@@ -483,8 +484,10 @@ function onWaitClick(ev) {
   saveState(); keepFocus(box, renderWait);
 }
 // 앱을 다시 열었을 때, 그리고 켜 둔 사이에 보류 시간이 끝나면 분석 화면 맨 위에서 먼저 묻는다
+// mode: 'notify' 새로 끝난 보류를 알림으로 알림 · 'init' 첫 화면(배너만 띄우고 이미 끝난 건 알린 것으로 침) · 없음 배너만 고침.
+// 알린 기록은 id와 종료 시각으로 기억해, '7일 더 기다리기' 뒤 다시 끝나면 또 알린다.
 const dueSeen = new Set();
-function renderDue(notify) {
+function renderDue(mode) {
   const due = state.wait.filter(w => w.until <= Date.now());
   let el = $('#due-note');
   if (!due.length) { if (el) el.remove(); return; }
@@ -496,9 +499,10 @@ function renderDue(notify) {
   }
   const first = due[0].name, more = due.length > 1 ? ` 말고도 ${due.length - 1}개` : '';
   el.innerHTML = `<span class="flag">보류 끝</span><span class="grow">'${esc(first)}'${more}의 보류 시간이 끝났어요. 아직도 사고 싶은지 확인해 볼까요?</span><button class="btn btn-sm" type="button" data-go="wait">보류함에서 확인하기</button>`;
-  const fresh = due.filter(w => !dueSeen.has(w.id));
-  fresh.forEach(w => dueSeen.add(w.id));
-  if (notify && fresh.length) toast(`'${fresh[0].name}' 보류 시간이 끝났어요. 보류함에서 확인해 보세요.`);
+  if (mode !== 'notify' && mode !== 'init') return;
+  const key = w => `${w.id}:${w.until}`, fresh = due.filter(w => !dueSeen.has(key(w)));
+  fresh.forEach(w => dueSeen.add(key(w)));
+  if (mode === 'notify' && fresh.length) toast(`'${fresh[0].name}'${fresh.length > 1 ? ` 말고도 ${fresh.length - 1}개` : ''}의 보류 시간이 끝났어요. 보류함에서 확인해 보세요.`);
 }
 
 /* ── 저금통 ─────────────────────────────── */
@@ -767,7 +771,7 @@ function updateBadges() {
   $('#wait-badge').textContent = state.wait.length ? String(state.wait.length) : '';
   const total = jarTotal();
   $('#jar-badge').textContent = total ? shortWon(total) : '';
-  renderDue(false);
+  renderDue();
 }
 function showView(v) {
   if (!['analyze', 'wait', 'jar'].includes(v)) v = 'analyze';
@@ -948,7 +952,7 @@ function start() {
   const mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
   if (mq && mq.addEventListener) mq.addEventListener('change', () => current && drawCrowd(current, false));
   new MutationObserver(() => current && drawCrowd(current, false)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  setInterval(() => { updateBadges(); renderDue(true); if (!$('#view-wait').hidden) keepFocus($('#wait-list'), renderWait); }, 30000);
+  setInterval(() => { renderDue('notify'); updateBadges(); if (!$('#view-wait').hidden) keepFocus($('#wait-list'), renderWait); }, 30000);
 
   syncTypeUI();
   initAI();
@@ -959,6 +963,7 @@ function start() {
     analyze({ item: ex.item, price: ex.price, type: 'auto', reasons: ex.reasons, since: ex.since, similar: !!ex.similar, wage: WAGE_MIN }, { example: true });
   }
   updateBadges();
+  renderDue('init');
   showView(shared ? 'analyze' : location.hash.slice(1));
   if (shared) showSharedResult();
 }
