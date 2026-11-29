@@ -51,7 +51,8 @@
 
 GitHub Pages판에만 [Umami](https://umami.is) 추적 코드가 들어 있어요(`src/web-head.html`). claude.ai 아티팩트판에는 없어요. `data-domains="jirumsin.com"`이라서 그 주소에서 연 방문만 세고, 로컬 미리보기나 다른 주소에 복사된 페이지에서는 보내지 않아요. 도메인을 바꾸면 이 값도 함께 고쳐 주세요.
 
-- 이벤트는 `src/app.js`의 `track()`으로 보내요: `analyze`, `decide`, `share`, `wait_action`, `open_wait`, `open_jar`, `jar_goal_set`, `feedback`.
+- 이벤트는 `src/app.js`의 `track()`으로 보내요: `analyze`, `decide`, `share`(`how`: `copy`·`card`·`link`), `wait_action`(캘린더 파일은 `ics`), `open_wait`, `open_jar`, `jar_goal_set`, `feedback`, `open_shared`(공유 링크로 들어옴), `shared_mine`(링크로 본 뒤 '내 것도 따져 보기'), `backup`(`action`: `file`·`code`·`import`).
+- 결과 공유 링크는 입력을 주소의 `#s=` 뒤에 담아요. 시급은 담지 않고, 받은 쪽에서는 Umami가 주소를 읽기 전에 `#s=` 부분을 지워서 품목 이름이 통계로 가지 않아요. 링크로 들어온 방문은 `?utm_source=result_link`로 구분돼요.
 - 입력한 품목 이름, 정확한 가격, 시급, 저금통 목표 이름은 보내지 않아요. 사전에 없는 품목은 `other`로, 가격은 만 원 단위 구간(`under3`, `3to10`, `10to50`, `50to200`, `over200`)으로만 보내요.
 - 내 방문 빼기: 주소 끝에 `?notrack=1`을 붙여 한 번 열면 그 브라우저의 방문은 통계에서 빠져요. `?notrack=0`으로 열면 다시 잡혀요. 브라우저(기기)마다 따로 해야 해요.
 - 결과 화면 맨 아래 피드백 버튼(👍 👎)과 바닥글의 통계 안내는 Pages판에서만 보여요.

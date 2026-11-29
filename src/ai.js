@@ -33,6 +33,8 @@ function setStatus(kind, info, retry) {
     'ai-off': '<span class="grow">Claude를 쓸 수 없어서 기본 추정으로 보여 드려요.</span>',
     'ai-empty': '<span class="grow">Claude의 답을 읽지 못해서 기본 추정으로 보여 드려요.</span><button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>',
     'ai-error': `<span class="grow">${esc(info)}</span>${retry ? '<button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>' : ''}`,
+    // 받은 공유 링크로 연 결과. 시급은 링크에 없어서 노동 시간이 보낸 사람 화면과 다를 수 있다.
+    shared: `<span class="flag">친구 결과</span><span class="grow">친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.${a.shared && a.shared.score != null && a.shared.score !== a.score ? ` 그래서 충동 지수가 친구 화면(${a.shared.score}점)과 조금 달라요.` : ''}</span><button class="btn btn-sm" type="button" data-act="mine">내 것도 따져 보기</button>`,
     stale: `<span class="flag">이전 결과</span><span class="grow">신고서를 고쳤어요. '지름신 퇴치하기'를 다시 누르면 고친 내용으로 분석해요.</span>`,
   };
   el.dataset.kind = T[kind] ? kind : 'local';
@@ -51,6 +53,7 @@ function aiPrompt(a) {
 - 앱의 기본 판정은 '통과'(충동보다 필요나 계획에 가까움)입니다. 편지에서 '사실 원했던 건 다른 것'처럼 단정하지 말고, 따져 보고 내린 결정을 존중하는 쪽으로 씁니다.` : ''}
 - 주식·코인 같은 투자는 특정 종목을 사라거나 팔라고 권하지 않고, 행동 편향과 위험 관리 관점으로만 씁니다.
 - 모든 글은 자연스러운 한국어 해요체로 씁니다. 편지만 반말로 씁니다.
+- 가격·숨은 비용·되팔 때 값·노동 시간·10년 뒤 금액과 세계 보유율은 화면의 영수증과 보유율 칸에 따로 나옵니다. reasons와 letter에서는 이 숫자를 되풀이하지 말고, 습관·상황·스스로 해 볼 질문처럼 다른 각도로 씁니다.
 
 사용자 입력
 - 대상: ${inp.item}
