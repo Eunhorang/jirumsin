@@ -3,4 +3,9 @@
 <meta name="description" content="사고 싶은 물건·구독·명품·주식을 입력하면 세계 보유율, 구매 심리, 진짜 비용을 분석해 충동구매를 막아 주는 앱">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Nanum+Gothic+Coding:wght@400;700&family=Nanum+Pen+Script&display=swap">
+<!-- 글꼴 스타일시트가 첫 화면을 막지 않게 한다: media="print"로 미리 받아 두었다가 다 받으면 모든 화면에 적용한다.
+     인라인 onload 속성은 아티팩트 보안 정책에 막힐 수 있어 바로 아래 스크립트로 바꾼다. 스크립트가 꺼져 있으면 noscript가 대신한다. -->
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Nanum+Gothic+Coding:wght@400;700&family=Nanum+Pen+Script&display=swap">
+<link rel="stylesheet" id="font-css" media="print" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Nanum+Gothic+Coding:wght@400;700&family=Nanum+Pen+Script&display=swap">
+<script>(() => { const l = document.getElementById('font-css'); const on = () => { l.media = 'all'; }; if (l.sheet) on(); else { l.addEventListener('load', on); l.addEventListener('error', on); } })();</script>
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Nanum+Gothic+Coding:wght@400;700&family=Nanum+Pen+Script&display=swap"></noscript>
