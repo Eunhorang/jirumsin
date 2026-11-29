@@ -1295,7 +1295,14 @@ function classify(text, choice) {
   const acc = accHead(tokens);
   if (acc) {
     const bodies = hits.filter(h => !h.e.acc);
-    const keep = top(bodies.filter(h => ACC_KEEP_TYPES.includes(h.t) || ACC_KEEP.some(([w, ids]) => norm(w) === acc && ids.includes(h.e.id))));
+    // ACC_KEEP(예: 전기차 + 충전기)은 그 본체 말고 다른 본체(물건·명품)가 입력에 없을 때만 쓴다.
+    // '전기차 애플워치 충전기'처럼 다른 충전 대상이 적혀 있으면 일반 부속품 규칙을 따른다.
+    const pair = bodies.filter(h => ACC_KEEP.some(([w, ids]) => norm(w) === acc && ids.includes(h.e.id)));
+    // 예외 본체의 낱말을 지운 나머지에서 다른 본체를 찾는다('전기자동차' 안의 '자동차'는 다른 본체가 아니다)
+    let rest = n;
+    for (const k of pair.flatMap(h => h.e.kws).sort((p, q) => q.length - p.length)) rest = rest.split(k).join(' ');
+    const others = bodies.filter(h => !pair.includes(h) && (h.t === 'goods' || h.t === 'luxury') && h.e.kws.some(k => rest.includes(k)));
+    const keep = top([...bodies.filter(h => ACC_KEEP_TYPES.includes(h.t)), ...(others.length ? [] : pair)]);
     best = keep || { e: ACC_ENTRY };
   } else {
     best = top(hits);
