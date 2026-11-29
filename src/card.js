@@ -11,7 +11,7 @@ const CARD_F = {
 };
 const cardDownloads = window.claude && typeof window.claude.use === 'function'
   ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
-const card = { file: null, url: '', text: '', busy: false };
+const card = { file: null, url: '', text: '', busy: false, a: null };
 
 // 그릴 글자가 든 글꼴 조각(한글 글꼴은 여러 조각으로 나뉘어 있다)을 미리 불러온다. 늦으면 기본 글꼴로 그린다.
 function cardFonts(text) {
@@ -167,7 +167,8 @@ async function openCard(a, btn) {
     card.file = new File([blob], `지름신 영수증 ${safe}.png`, { type: 'image/png' });
     if (card.url) URL.revokeObjectURL(card.url);
     card.url = URL.createObjectURL(blob);
-    card.text = `[지름신 퇴치소] ${a.name}: ${a.level.head}\n나도 해 보기 ${APP_URL}`;
+    card.a = a;
+    card.text = `[지름신 퇴치소] ${a.name}: ${a.level.head}\n같은 결과 보기 ${shareLink(a)}`;
     const grand = receiptRows(a).find(r => r[3] === 'grand'), img = $('#card-img');
     img.src = card.url;
     img.alt = `${a.name} 결제 전 영수증 그림. 판정 ${a.level.stamp.replace('\n', ' ')}${grand ? `, ${grand[1]} ${grand[2]}` : ''}.`;
@@ -183,6 +184,17 @@ async function openCard(a, btn) {
 }
 function initCard() {
   const dlg = $('#card-dialog'), msg = $('#card-msg');
+  // 받은 사람이 같은 분석을 바로 열어 보는 링크. 버튼은 body.html을 건드리지 않게 여기서 만든다.
+  const linkBtn = document.createElement('button');
+  linkBtn.className = 'btn'; linkBtn.type = 'button'; linkBtn.id = 'card-link'; linkBtn.textContent = '결과 링크 복사';
+  $('#card-save').after(linkBtn);
+  linkBtn.addEventListener('click', () => {
+    if (!card.a) return;
+    track('share', { how: 'link' });
+    copyText(shareLink(card.a), '결과 링크를 복사했어요. 받은 사람은 같은 분석을 바로 볼 수 있어요.').then(ok => {
+      if (ok) msg.textContent = '링크를 복사했어요. 시급은 링크에 담기지 않아요.';
+    });
+  });
   $('#card-close').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
   // 공유 시트는 누른 순간에만 열 수 있어서, 기다리는 일 없이 바로 부른다

@@ -33,6 +33,8 @@ function setStatus(kind, info, retry) {
     'ai-off': '<span class="grow">Claude를 쓸 수 없어서 기본 추정으로 보여 드려요.</span>',
     'ai-empty': '<span class="grow">Claude의 답을 읽지 못해서 기본 추정으로 보여 드려요.</span><button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>',
     'ai-error': `<span class="grow">${esc(info)}</span>${retry ? '<button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>' : ''}`,
+    // 받은 공유 링크로 연 결과. 시급은 링크에 없어서 노동 시간이 보낸 사람 화면과 다를 수 있다.
+    shared: `<span class="flag">친구 결과</span><span class="grow">친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.${a.shared && a.shared.score != null && a.shared.score !== a.score ? ` 그래서 충동 지수가 친구 화면(${a.shared.score}점)과 조금 달라요.` : ''}</span><button class="btn btn-sm" type="button" data-act="mine">내 것도 따져 보기</button>`,
     stale: `<span class="flag">이전 결과</span><span class="grow">신고서를 고쳤어요. '지름신 퇴치하기'를 다시 누르면 고친 내용으로 분석해요.</span>`,
   };
   el.dataset.kind = T[kind] ? kind : 'local';

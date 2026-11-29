@@ -325,3 +325,15 @@
   .actions [data-act="copy"] { grid-area: 2 / 2; }
   .hold select { min-height: 44px; padding: 6px 4px; font-size: var(--t-xs); }
 }
+
+/* ── 작업 3: 보류 알림·기록 옮기기·시간 제한 없는 확인 ── */
+.due-note { margin-top: 18px; }
+.backup .btns, .bk-ask .btns, .bk-form .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.bk-form { display: grid; gap: 8px; }
+.bk-form label { font-weight: 700; font-size: var(--t-sm); }
+.bk-form textarea, .copy-text { font-family: var(--font-mono); font-size: var(--t-xs); line-height: 1.5; word-break: break-all; resize: vertical; color: var(--ink); }
+.bk-ask { display: grid; gap: 10px; padding: 14px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-sm); }
+.ledger .row-ask { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: var(--t-sm); color: var(--ink-2); }
+@media (max-width: 560px) {
+  .wcard .btns .btn, .row-ask .btn, .backup .btn, .due-note .btn { min-height: 44px; }
+}

@@ -1,22 +1,66 @@
 
 /* ── 기록 저장 (이 브라우저에만) ─────────── */
 const STORE_KEY = 'jirumsin.v1';
-function loadState() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-    if (s && typeof s === 'object') {
-      const arr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
-      return { jar: arr(s.jar), bought: arr(s.bought), wait: arr(s.wait), goal: s.goal && typeof s.goal === 'object' ? s.goal : null };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const emptyState = () => ({ jar: [], bought: [], wait: [], goal: null });
+// 사생활 보호 모드나 막힌 iframe에서는 localStorage를 읽기만 해도 오류가 나거나, 쓰기가 늘 실패한다
+const STORE_OK = (() => {
+  try { const k = STORE_KEY + '.test'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; }
+})();
+// 저장된 기록(또는 가져온 백업)을 한 건씩 검사해, 모양이 어긋난 값이 화면을 깨뜨리지 않게 고쳐 담는다
+const REC_TYPES = ['goods', 'sub', 'luxury', 'invest', 'exp'];
+const cleanStr = (v, max) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+const cleanNum = (v, lo, hi) => { const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v; return typeof n === 'number' && Number.isFinite(n) ? clamp(n, lo, hi) : null; };
+function cleanList(v, kind) {
+  if (!Array.isArray(v)) return [];
+  const out = [], seen = new Set(), now = Date.now(), T0 = Date.UTC(2020, 0, 1);
+  for (const x of v.slice(0, 2000)) {
+    if (!x || typeof x !== 'object') continue;
+    const name = cleanStr(x.name, 60);
+    if (!name) continue;
+    let id = cleanStr(x.id, 40).replace(/[^0-9a-z_-]/gi, '');
+    if (!id || seen.has(id)) id = uid();
+    seen.add(id);
+    const at = cleanNum(x.at, T0, now + 864e5) ?? now;
+    const r = { id, name, amount: Math.round(cleanNum(x.amount, 0, 1e13) ?? 0), at };
+    if (kind === 'wait') {
+      r.type = REC_TYPES.includes(x.type) ? x.type : 'goods';
+      r.until = cleanNum(x.until, at, at + 400 * 864e5) ?? at + 72 * 3600e3;
+      const ext = cleanNum(x.ext, 0, 999);
+      if (ext) r.ext = Math.round(ext);
     }
-  } catch (e) { /* 저장소를 쓸 수 없으면 빈 기록으로 시작 */ }
-  return { jar: [], bought: [], wait: [], goal: null };
+    if (kind === 'bought' && x.need === true) r.need = true;
+    out.push(r);
+  }
+  return out;
+}
+function cleanGoal(g) {
+  if (!g || typeof g !== 'object') return null;
+  const name = cleanStr(g.name, 30), amount = Math.round(cleanNum(g.amount, 0, 1e13) ?? 0);
+  return name && amount > 0 ? { name, amount } : null;
+}
+const cleanState = s => ({ jar: cleanList(s.jar, 'jar'), bought: cleanList(s.bought, 'bought'), wait: cleanList(s.wait, 'wait'), goal: cleanGoal(s.goal) });
+function loadState() {
+  let raw = null;
+  try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return emptyState(); }
+  if (!raw) return emptyState();
+  try {
+    const s = JSON.parse(raw);
+    if (s && typeof s === 'object' && !Array.isArray(s)) return cleanState(s);
+  } catch (e) { /* 아래에서 깨진 기록을 따로 남긴다 */ }
+  // 읽을 수 없는 기록은 다음 저장 때 덮어써지기 전에 옆 칸에 남겨 둔다(손으로 되살릴 여지를 둔다)
+  try { localStorage.setItem(STORE_KEY + '.broken', raw); } catch (e) { /* 남길 수 없으면 그대로 넘어간다 */ }
+  return emptyState();
 }
 let state = loadState();
+let saveWarned = false;
 function saveState() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* 저장 실패는 조용히 넘김 */ }
+  let ok = false;
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); ok = true; } catch (e) { ok = false; }
+  // 저장이 안 되는 브라우저라는 걸 한 번은 알린다. 기록은 창을 닫을 때까지 화면에 남는다.
+  if (!ok && !saveWarned) { saveWarned = true; setTimeout(() => toast('이 브라우저에는 기록을 저장할 수 없어요. 창을 닫으면 사라져요.'), 2800); }
   updateBadges();
 }
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const digits = s => { const n = Number(String(s || '').replace(/[^0-9]/g, '')); return n > 0 ? n : null; };
 const fmtDate = t => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
 const shortWon = n => n >= 1e8 ? `${Math.round(n / 1e7) / 10}억` : n >= 1e4 ? `${comma(Math.round(n / 1e4))}만` : comma(n);
@@ -59,17 +103,60 @@ function coinDrop(btn) {
   document.body.appendChild(c);
   setTimeout(() => c.remove(), 950);
 }
-function copyText(t) {
-  const fallback = () => {
+// 클립보드에 넣고, 막혀 있으면(claude.ai 안, 오래된 브라우저) 글을 직접 골라 복사할 수 있는 창을 띄운다
+function copyText(t, okMsg = '결과를 복사했어요.') {
+  const legacy = () => {
     const ta = document.createElement('textarea');
     ta.value = t; ta.setAttribute('readonly', ''); ta.className = 'sr-only';
     document.body.appendChild(ta); ta.select();
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
     ta.remove();
-    toast(ok ? '결과를 복사했어요.' : '복사가 막혀 있어요. 결과를 직접 선택해서 복사해 주세요.');
+    return ok;
   };
-  try { navigator.clipboard.writeText(t).then(() => toast('결과를 복사했어요.'), fallback); } catch (e) { fallback(); }
+  const done = ok => { if (ok) toast(okMsg); else showCopyBox(t); return ok; };
+  try { return navigator.clipboard.writeText(t).then(() => done(true), () => done(legacy())); } catch (e) { return Promise.resolve(done(legacy())); }
+}
+function showCopyBox(t) {
+  let dlg = $('#copy-dialog');
+  if (!dlg) {
+    // 영수증 이미지 창과 같은 모양을 쓴다. body.html을 건드리지 않게 여기서 만든다.
+    dlg = document.createElement('dialog');
+    dlg.className = 'card-dialog'; dlg.id = 'copy-dialog'; dlg.setAttribute('aria-labelledby', 'copy-title');
+    dlg.innerHTML = `<div class="card-box">
+      <h2 id="copy-title">직접 복사해 주세요</h2>
+      <p class="hint" id="copy-hint">여기서는 바로 복사할 수 없어요. 아래 글을 길게 누르거나(휴대폰) 전체 선택해서(컴퓨터) 복사해 주세요.</p>
+      <label class="sr-only" for="copy-text">복사할 글</label>
+      <textarea class="input copy-text" id="copy-text" rows="6" readonly aria-describedby="copy-hint"></textarea>
+      <div class="card-btns"><button class="btn btn-ghost" type="button" id="copy-close">닫기</button></div>
+    </div>`;
+    document.body.appendChild(dlg);
+    $('#copy-close', dlg).addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
+  }
+  const ta = $('#copy-text', dlg);
+  ta.value = t;
+  try { dlg.showModal(); } catch (e) { dlg.setAttribute('open', ''); }
+  ta.focus(); ta.select();
+}
+// 파일 저장: claude.ai 안에서는 downloads 기능(card.js의 cardDownloads)을, 그 밖에서는 일반 다운로드를 쓴다.
+// 결과: 'saved' 저장함 · 'declined' 사용자가 거절 · 'failed' 저장할 수 없음
+async function saveFile(name, text, mime) {
+  const file = new File([text], name, { type: mime });
+  const dl = await cardDownloads;
+  if (dl) {
+    try { const r = await dl.save({ filename: name, data: file }); return r && r.status === 'saved' ? 'saved' : 'declined'; }
+    catch (e) { return e && e.code === 'declined' ? 'declined' : 'failed'; }
+  }
+  // claude.ai처럼 window.claude가 있는데 downloads 기능이 없으면, 막힌 iframe이라 다운로드가 조용히 무시된다
+  if (window.claude) return 'failed';
+  try {
+    const url = URL.createObjectURL(file), link = document.createElement('a');
+    link.href = url; link.download = name;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return 'saved';
+  } catch (e) { return 'failed'; }
 }
 
 /* ── 익명 사용 통계 (GitHub Pages판에만) ─── */
@@ -85,6 +172,53 @@ function track(name, data) {
 }
 // 만 원 단위: 3만 미만 · 3만~10만 · 10만~50만 · 50만~200만 · 200만 이상
 const priceBand = won => won < 3e4 ? 'under3' : won < 1e5 ? '3to10' : won < 5e5 ? '10to50' : won < 2e6 ? '50to200' : 'over200';
+
+/* ── 결과 공유 링크 ─────────────────────────
+   받은 사람이 링크를 열면 같은 신고서로 바로 분석이 나오게, 입력을 주소의 # 뒤(#s=)에 짧게 담는다.
+   # 뒤는 브라우저가 서버로 보내지 않는다. 받는 쪽에서는 Umami 스크립트(defer)가 주소를 읽기 전에 지운다.
+   담는 것: 품목 이름, 적은 가격(비웠으면 비운 채로), 고른 종류, 이유, 시기, 비슷한 것 보유 여부, 보낸 사람의 충동 지수.
+   담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다. */
+const SHARE_R = ['sale', 'everyone', 'stress', 'reward', 'limited', 'sns', 'upgrade', 'rising', 'need', 'gift']; // 순서를 바꾸면 옛 링크가 깨진다
+const b64u = {
+  enc: s => { let bin = ''; new TextEncoder().encode(s).forEach(b => { bin += String.fromCharCode(b); }); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+  dec: s => {
+    const b = s.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b + '==='.slice((b.length + 3) % 4));
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  },
+};
+function shareCode(a) {
+  const inp = a.input;
+  const r = SHARE_R.map((k, i) => inp.reasons.includes(k) ? i.toString(36) : '').join('');
+  return b64u.enc(JSON.stringify([1, inp.item.slice(0, 60), inp.price || 0, inp.type || 'auto', r, inp.since || 'days', inp.similar ? 1 : 0, a.score]));
+}
+const shareLink = a => `${APP_URL}?utm_source=result_link#s=${shareCode(a)}`;
+// 링크 글자를 믿지 않고 하나씩 검사한다. 하나라도 어긋나면 null을 돌려주고 예시 화면으로 연다.
+function readShareCode(code) {
+  try {
+    if (!/^[A-Za-z0-9_-]{8,800}$/.test(code)) return null;
+    const v = JSON.parse(b64u.dec(code));
+    if (!Array.isArray(v) || v[0] !== 1) return null;
+    const item = cleanStr(v[1], 60), price = cleanNum(v[2], 0, 1e13), type = String(v[3]), since = String(v[5]);
+    if (!item || !TYPES.some(([t]) => t === type) || !SINCE.some(([s]) => s === since)) return null;
+    const reasons = [...new Set(String(v[4] || '').split('').map(ch => SHARE_R[parseInt(ch, 36)]).filter(Boolean))];
+    const score = cleanNum(v[7], 0, 100);
+    return { item, price: price ? Math.round(price) : null, type, reasons, since, similar: v[6] === 1, score: score == null ? null : Math.round(score) };
+  } catch (e) { return null; }
+}
+const SHARED = (() => {
+  let m = null;
+  try { m = /^#s=([^&]*)/.exec(location.hash); } catch (e) { return null; }
+  if (!m) return null;
+  // 받은 사람의 방문 기록과 통계에 품목 이름이 남지 않게 주소에서 바로 지운다
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 막힌 iframe이면 그대로 둔다 */ }
+  return readShareCode(m[1]) || { bad: true };
+})();
+// '결과 복사' 글의 끝 주소를 이 결과를 그대로 여는 링크로 바꾼다(문구는 render.js의 summaryText)
+function shareText(a) {
+  const s = summaryText(a), tail = `나도 해 보기: ${APP_URL}`, link = `같은 결과 보기: ${shareLink(a)}`;
+  return s.includes(tail) ? s.replace(tail, link) : `${s}\n${link}`;
+}
 
 /* ── 지름 신고서 ─────────────────────────── */
 // 예시 칩이 채운 값. 다른 물건을 적기 시작하면 이 값 그대로인 칸만 비운다.
@@ -110,14 +244,15 @@ function readForm() {
     wage: digits($('#wage').value) || WAGE_MIN,
   };
 }
-function fillForm(x) {
+// from: 'example' 예시 칩 · 'link' 받은 공유 링크. 어느 쪽이든 다른 물건을 적기 시작하면 채운 값 그대로인 칸을 비운다.
+function fillForm(x, from = 'example') {
   $('#item').value = x.item;
   $('#price').value = x.price ? comma(x.price) : '';
   $$('input[name="type"]').forEach(r => { r.checked = r.value === (x.type || 'auto'); });
   $$('input[name="reason"]').forEach(c => { c.checked = (x.reasons || []).includes(c.value); });
   $$('input[name="since"]').forEach(r => { r.checked = r.value === (x.since || 'days'); });
   $('#similar').checked = !!x.similar;
-  exFill = { item: x.item, price: $('#price').value, type: x.type || 'auto', reasons: [...(x.reasons || [])].sort().join(), since: x.since || 'days', similar: !!x.similar };
+  exFill = { from, item: x.item, price: $('#price').value, type: x.type || 'auto', reasons: [...(x.reasons || [])].sort().join(), since: x.since || 'days', similar: !!x.similar };
   priceOk = null;
   $('#ex-note').hidden = true;
   clearItemError();
@@ -138,7 +273,7 @@ function clearExample() {
   if (x.since !== SINCE[1][0] && pick('since', x.since).checked) { pick('since', SINCE[1][0]).checked = true; gone.push('시기'); }
   if (x.similar && $('#similar').checked) { $('#similar').checked = false; gone.push('보유 여부'); }
   if (!gone.length) return;
-  const msg = `예시로 채운 ${gone.join('·')}${j(gone[gone.length - 1], '은/는')} 지웠어요. 내 상황에 맞게 다시 채워 주세요.`;
+  const msg = `${x.from === 'link' ? '링크로' : '예시로'} 채운 ${gone.join('·')}${j(gone[gone.length - 1], '은/는')} 지웠어요. 내 상황에 맞게 다시 채워 주세요.`;
   const note = $('#ex-note');
   note.textContent = msg;
   note.hidden = false;
@@ -235,39 +370,76 @@ function addWait(a, hours) {
   saveState();
   return w.id;
 }
+// 지우기·보류 취소 확인은 시간 제한 없이 그 자리에 '정말 할까요? [하기] [그대로 두기]'를 보여 준다.
+// 화면을 다시 그려도(30초마다) 확인 중인 항목이 풀리지 않게 id로 기억한다.
+let waitAsk = null, jarAsk = null;
+const storeNote = () => STORE_OK ? '' : `<p class="hint is-check store-note">이 브라우저는 기록을 저장하지 못해요(사생활 보호 모드 등). 창을 닫으면 사라지니, 저금통 아래 '기록 옮기기'에서 백업 코드를 복사해 두세요.</p>`;
 function renderWait() {
   const el = $('#wait-list'), now = Date.now();
   if (!state.wait.length) {
-    el.innerHTML = `<div class="empty"><p>보류함이 비어 있어요.</p><p>분석 결과에서 '보류함에 넣기'를 누르면 여기서 시간을 재요.</p><button class="btn" type="button" data-go="analyze">분석하러 가기</button></div>`;
+    el.innerHTML = `${storeNote()}<div class="empty"><p>보류함이 비어 있어요.</p><p>분석 결과에서 '보류함에 넣기'를 누르면 여기서 시간을 재요.</p><button class="btn" type="button" data-go="analyze">분석하러 가기</button></div>`;
     return;
   }
-  el.innerHTML = state.wait.map(w => {
+  el.innerHTML = storeNote() + state.wait.map(w => {
     const total = Math.max(1, w.until - w.at), left = w.until - now, ready = left <= 0, prog = clamp(1 - left / total, 0, 1);
     const dsc = `aria-describedby="wt-${esc(w.id)}"`;
+    const btns = waitAsk === w.id
+      ? `<p class="ask" id="wq-${esc(w.id)}">보류를 취소할까요? 저금통에는 남지 않아요.</p><button class="btn btn-sm" type="button" data-w="remove-yes" aria-describedby="wt-${esc(w.id)} wq-${esc(w.id)}">네, 취소할게요</button><button class="btn btn-ghost btn-sm" type="button" data-w="remove-no" ${dsc}>그대로 둘게요</button>`
+      : ready
+        ? `<p class="ask">다 기다렸어요. 아직도 사고 싶나요?</p><button class="btn btn-save" type="button" data-w="resist" ${dsc}>아니요, 참을래요</button><button class="btn" type="button" data-w="buy" ${dsc}>네, 살게요</button><button class="btn btn-ghost" type="button" data-w="extend" ${dsc}>7일 더 기다리기</button>`
+        : `<button class="btn btn-save btn-sm" type="button" data-w="resist" ${dsc}>지금 포기하고 저금하기</button><button class="btn btn-sm" type="button" data-w="ics" ${dsc}>캘린더에 알림 넣기</button><button class="btn btn-ghost btn-sm" type="button" data-w="remove" ${dsc}>보류 취소</button>`;
     return `<article class="wcard${ready ? ' ready' : ''}" data-id="${esc(w.id)}">
-      <div><h3 id="wt-${esc(w.id)}">${esc(w.name)}</h3><p class="meta">${krw(w.amount)}${w.type === 'sub' ? ' (1년 치)' : ''} · ${fmtDate(w.at)}에 보류</p></div>
+      <div><h3 id="wt-${esc(w.id)}">${esc(w.name)}</h3><p class="meta">${krw(w.amount)}${w.type === 'sub' ? ' (1년 치)' : ''} · ${fmtDate(w.at)}에 보류${ready ? '' : ` · ${fmtDate(w.until)} ${pad(new Date(w.until).getHours())}:${pad(new Date(w.until).getMinutes())}에 끝나요`}</p></div>
       <div class="clock">${leftText(left)}</div>
       <div class="progress" role="img" aria-label="기다린 시간 ${Math.round(prog * 100)}%"><i style="width:${(prog * 100).toFixed(1)}%"></i></div>
-      <div class="btns">${ready
-        ? `<p class="ask">다 기다렸어요. 아직도 사고 싶나요?</p><button class="btn btn-save" type="button" data-w="resist" ${dsc}>아니요, 참을래요</button><button class="btn" type="button" data-w="buy" ${dsc}>네, 살게요</button><button class="btn btn-ghost" type="button" data-w="extend" ${dsc}>7일 더 기다리기</button>`
-        : `<button class="btn btn-save btn-sm" type="button" data-w="resist" ${dsc}>지금 포기하고 저금하기</button><button class="btn btn-ghost btn-sm" type="button" data-w="remove" ${dsc}>보류 취소</button>`}</div>
+      <div class="btns">${btns}</div>
     </article>`;
   }).join('');
+}
+// 보류가 끝나는 때를 캘린더 알림으로 넣는 .ics(RFC 5545). 서버 푸시 없이 휴대폰·컴퓨터 캘린더가 알려 준다.
+function icsText(w) {
+  const t = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const escT = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  // 한 줄은 75바이트(UTF-8)를 넘지 않게 접는다. 이어지는 줄은 빈칸 하나로 시작한다.
+  const fold = line => {
+    const enc = new TextEncoder(), out = [];
+    let cur = '', n = 0;
+    for (const ch of line) {
+      const len = enc.encode(ch).length;
+      if (n + len > (out.length ? 74 : 75)) { out.push(cur); cur = ''; n = 0; }
+      cur += ch; n += len;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  };
+  const url = `${APP_URL}#wait`, title = `보류 끝: ${w.name}`;
+  const desc = `${fmtDate(w.at)}에 보류한 ${w.name}(${krw(w.amount)}${w.type === 'sub' ? ', 1년 치' : ''})의 보류 시간이 끝났어요. 아직도 사고 싶은지 지름신 퇴치소 보류함에서 확인해 보세요.\n${url}`;
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//jirumsin.com//Jirumsin Hold Reminder//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT', `UID:hold-${w.id}@jirumsin.com`, `SEQUENCE:${w.ext || 0}`, `DTSTAMP:${t(Date.now())}`,
+    `DTSTART:${t(w.until)}`, `DTEND:${t(w.until + 15 * 60e3)}`, `SUMMARY:${escT(title)}`, `DESCRIPTION:${escT(desc)}`, `URL:${url}`, 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escT(title)}`, 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR',
+  ].map(fold).join('\r\n') + '\r\n';
+}
+async function saveIcs(w) {
+  const safe = w.name.replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 30) || '보류';
+  const r = await saveFile(`보류 끝 ${safe}.ics`, icsText(w), 'text/calendar');
+  if (r === 'saved') toast('캘린더 파일을 받았어요. 열면 끝나는 시각에 알림이 와요.');
+  else if (r === 'failed') toast(`여기서는 파일을 받을 수 없어요. 보류는 ${fmtDate(w.until)}에 끝나요.`);
 }
 function onWaitClick(ev) {
   const b = ev.target.closest('[data-w]');
   if (!b) return;
   const id = b.closest('[data-id]').dataset.id, w = state.wait.find(x => x.id === id);
   if (!w) return;
-  const act = b.dataset.w;
-  if (act === 'remove' && !b.dataset.confirm) {
-    b.dataset.confirm = '1'; b.textContent = '한 번 더 누르면 취소돼요';
-    say('한 번 더 누르면 보류가 취소돼요.');
-    // 확인 문구를 화면 읽기 프로그램으로 다 듣고 다시 누를 수 있게 넉넉히 기다린다
-    setTimeout(() => { if (b.isConnected) { delete b.dataset.confirm; b.textContent = '보류 취소'; } }, 8000);
-    return;
-  }
-  track('wait_action', { action: act });
+  const act = b.dataset.w, box = $('#wait-list');
+  const refocus = key => { const card = $$('[data-id]', box).find(x => x.dataset.id === id), t = card && $(`[data-w="${key}"]`, card); if (t) t.focus(); };
+  if (act === 'remove') { waitAsk = id; renderWait(); refocus('remove-no'); say('보류를 취소할까요? 저금통에는 남지 않아요.'); return; }
+  if (act === 'remove-no') { waitAsk = null; renderWait(); refocus('remove'); return; }
+  if (act === 'ics') { track('wait_action', { action: 'ics' }); saveIcs(w); return; }
+  waitAsk = null;
+  track('wait_action', { action: act === 'remove-yes' ? 'remove' : act });
   if (act === 'resist') {
     state.wait = state.wait.filter(x => x !== w);
     state.jar.unshift({ id: uid(), name: w.name, amount: w.amount, at: Date.now() });
@@ -277,13 +449,31 @@ function onWaitClick(ev) {
     state.bought.unshift({ id: uid(), name: w.name, amount: w.amount, at: Date.now() });
     toast('기다린 끝에 내린 결정이라면 괜찮아요.');
   } else if (act === 'extend') {
-    w.at = Date.now(); w.until = Date.now() + 168 * 3600e3;
-    toast('7일 더 기다려 볼게요.');
-  } else if (act === 'remove') {
+    w.at = Date.now(); w.until = Date.now() + 168 * 3600e3; w.ext = (w.ext || 0) + 1;
+    toast('7일 더 기다려 볼게요. 캘린더에 넣어 뒀다면 새로 넣어 주세요.');
+  } else if (act === 'remove-yes') {
     state.wait = state.wait.filter(x => x !== w);
     toast('보류를 취소했어요.');
   }
-  saveState(); keepFocus($('#wait-list'), renderWait);
+  saveState(); keepFocus(box, renderWait);
+}
+// 앱을 다시 열었을 때, 그리고 켜 둔 사이에 보류 시간이 끝나면 분석 화면 맨 위에서 먼저 묻는다
+const dueSeen = new Set();
+function renderDue(notify) {
+  const due = state.wait.filter(w => w.until <= Date.now());
+  let el = $('#due-note');
+  if (!due.length) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'status due-note'; el.id = 'due-note';
+    const intro = $('#view-analyze .intro');
+    intro.parentNode.insertBefore(el, intro);
+  }
+  const first = due[0].name, more = due.length > 1 ? ` 말고도 ${due.length - 1}개` : '';
+  el.innerHTML = `<span class="flag">보류 끝</span><span class="grow">'${esc(first)}'${more}의 보류 시간이 끝났어요. 아직도 사고 싶은지 확인해 볼까요?</span><button class="btn btn-sm" type="button" data-go="wait">보류함에서 확인하기</button>`;
+  const fresh = due.filter(w => !dueSeen.has(w.id));
+  fresh.forEach(w => dueSeen.add(w.id));
+  if (notify && fresh.length) toast(`'${fresh[0].name}' 보류 시간이 끝났어요. 보류함에서 확인해 보세요.`);
 }
 
 /* ── 저금통 ─────────────────────────────── */
@@ -304,6 +494,43 @@ function jarSVG(level, coins) {
   </svg>`;
 }
 let goalEditing = false;
+// 기록 옮기기 화면 상태: paste 붙여 넣기 칸을 열었는지, pending 확인을 기다리는 백업, err 형식 오류 문장
+const bk = { paste: false, pending: null, err: '' };
+const countText = s => [`보류 ${s.wait.length}개`, `참은 기록 ${s.jar.length}개`, `산 기록 ${s.bought.length}개`, ...(s.goal ? ['목표 1개'] : [])].join(' · ');
+const isEmptyState = s => !s.wait.length && !s.jar.length && !s.bought.length && !s.goal;
+function backupHTML() {
+  const ask = bk.pending ? `
+      <div class="bk-ask" role="group" aria-labelledby="bk-q">
+        <p id="bk-q">백업에는 <b>${countText(bk.pending)}</b>가 있어요. 이 브라우저에도 ${countText(state)}가 있어요. 어떻게 할까요?</p>
+        <div class="btns">
+          <button class="btn btn-save btn-sm" type="button" data-j="bk-merge">합치기</button>
+          <button class="btn btn-sm" type="button" data-j="bk-replace">백업으로 바꾸기</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-j="bk-cancel">그만두기</button>
+        </div>
+        <p class="hint">합치기는 두 기록을 모두 남기고, 같은 기록은 한 번만 넣어요. 바꾸기는 지금 이 브라우저의 기록을 지우고 백업 내용으로 바꿔요.</p>
+      </div>` : '';
+  const paste = bk.paste && !bk.pending ? `
+      <form class="bk-form" id="bk-form">
+        <label for="bk-text">백업 코드</label>
+        <textarea class="input" id="bk-text" rows="3" spellcheck="false" autocomplete="off" placeholder="복사해 둔 백업 코드(JRS1.로 시작)나 백업 파일 내용을 붙여 넣으세요"${bk.err ? ' aria-invalid="true" aria-describedby="bk-err"' : ''}></textarea>
+        <div class="btns"><button class="btn btn-sm" type="submit">가져오기</button><button class="btn btn-ghost btn-sm" type="button" data-j="bk-paste-close">닫기</button></div>
+      </form>` : '';
+  return `
+    <section class="sec backup" aria-labelledby="bk-h">
+      <div class="sec-h"><h3 id="bk-h">기록 옮기기</h3></div>
+      <p class="hint">보류함과 저금통 기록은 이 브라우저에만 있어요. 기기나 브라우저를 바꾸기 전에 백업해 두고, 새 곳에서 가져오세요. 백업은 내 기기에만 저장되고 어디로도 보내지 않아요.</p>
+      <div class="btns">
+        <button class="btn btn-sm" type="button" data-j="bk-file">백업 파일 저장</button>
+        <button class="btn btn-sm" type="button" data-j="bk-code">백업 코드 복사</button>
+        <button class="btn btn-sm" type="button" data-j="bk-open">백업 파일 가져오기</button>
+        <button class="btn btn-sm" type="button" data-j="bk-paste" aria-expanded="${bk.paste && !bk.pending}">코드 붙여 넣기</button>
+      </div>
+      <input type="file" id="bk-input" accept=".json,application/json,text/plain" hidden>
+      ${paste}
+      ${bk.err ? `<p class="hint is-check" id="bk-err" role="alert">${esc(bk.err)}</p>` : ''}
+      ${ask}
+    </section>`;
+}
 function renderJar() {
   const total = jarTotal(), n = state.jar.length, b = state.bought.length, g = state.goal;
   // 통과 판정에서 산 것(필요한 소비)은 참은 비율에 넣지 않는다
@@ -319,6 +546,7 @@ function renderJar() {
          <button class="btn btn-sm" type="submit">목표 정하기</button></form>`;
   const rows = [...state.jar.map(x => ({ ...x, kind: 'jar' })), ...state.bought.map(x => ({ ...x, kind: 'bought' }))].sort((p, q) => q.at - p.at);
   $('#jar-view').innerHTML = `
+    ${storeNote()}
     <div class="jar-top">
       ${jarSVG(level, n)}
       <div class="jar-info">
@@ -336,30 +564,106 @@ function renderJar() {
           <span class="nm" id="lg-${esc(x.id)}">${esc(x.name)}</span>
           <span class="dt">${fmtDate(x.at)} · ${x.kind === 'jar' ? '참았어요' : x.need ? '필요해서 샀어요' : '샀어요'}</span>
           <span class="amt${x.kind === 'jar' ? '' : ' spent'}">${x.kind === 'jar' ? '+' : ''}${krw(x.amount)}</span>
-          <button class="link-btn x" type="button" data-j="del" aria-describedby="lg-${esc(x.id)}">지우기</button>
+          ${jarAsk === x.id
+            ? `<span class="row-ask"><span id="lq-${esc(x.id)}">이 기록을 지울까요?</span><button class="btn btn-sm" type="button" data-j="del-yes" aria-describedby="lg-${esc(x.id)} lq-${esc(x.id)}">지우기</button><button class="btn btn-ghost btn-sm" type="button" data-j="del-no" aria-describedby="lg-${esc(x.id)}">그대로 두기</button></span>`
+            : `<button class="link-btn x" type="button" data-j="del" aria-describedby="lg-${esc(x.id)}">지우기</button>`}
         </li>`).join('')}</ul>`
         : `<div class="empty"><p>아직 기록이 없어요.</p><p>분석 결과에서 '참았어요'를 누르면 그 금액이 여기에 쌓여요.</p><button class="btn" type="button" data-go="analyze">분석하러 가기</button></div>`}
-    </div>`;
+    </div>
+    ${backupHTML()}`;
   const amt = $('#goal-amt');
   if (amt) bindMoney(amt);
+}
+
+/* ── 기록 백업·옮기기 ────────────────────── */
+// 파일은 사람이 읽을 수 있는 JSON, 코드는 메신저에 붙여도 따옴표가 바뀌지 않게 JRS1. + base64url(JSON)
+const backupData = () => ({ app: 'jirumsin', kind: 'backup', v: 1, savedAt: new Date().toISOString(), wait: state.wait, jar: state.jar, bought: state.bought, goal: state.goal });
+const BK_BAD = '지름신 퇴치소 백업 형식이 아니에요. 복사한 코드나 파일 내용 전체를 넣었는지 확인해 주세요.';
+function parseBackup(text) {
+  const t = String(text || '').replace(/^﻿/, '').trim();
+  if (!t) return { err: '붙여 넣은 내용이 비어 있어요.' };
+  let o;
+  try { o = /^JRS1\./.test(t) ? JSON.parse(b64u.dec(t.slice(5).replace(/\s+/g, ''))) : JSON.parse(t); } catch (e) { return { err: BK_BAD }; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return { err: BK_BAD };
+  if (o.app != null && o.app !== 'jirumsin') return { err: BK_BAD };
+  if (o.v != null && o.v !== 1) return { err: '이 앱보다 새 버전에서 만든 백업이라 읽을 수 없어요. 페이지를 새로 고친 뒤 다시 해 주세요.' };
+  if (!['wait', 'jar', 'bought'].some(k => Array.isArray(o[k])) && !o.goal) return { err: BK_BAD };
+  const data = cleanState(o);
+  if (isEmptyState(data)) return { err: '백업에 옮길 기록이 없어요.' };
+  return { data };
+}
+function mergeState(cur, add) {
+  const byId = (a, b) => { const ids = new Set(a.map(x => x.id)); return [...a, ...b.filter(x => !ids.has(x.id))].sort((p, q) => q.at - p.at); };
+  return { wait: byId(cur.wait, add.wait), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal };
+}
+function applyBackup(data, how) {
+  const before = state;
+  state = how === 'merge' ? mergeState(state, data) : data;
+  bk.pending = null; bk.paste = false; bk.err = '';
+  jarAsk = null; waitAsk = null;
+  track('backup', { action: 'import', how });
+  saveState(); renderJar(); renderDue(false);
+  const added = ['wait', 'jar', 'bought'].reduce((s, k) => s + state[k].length - (how === 'merge' ? before[k].length : 0), 0);
+  const msg = how !== 'merge' ? `백업을 가져왔어요. ${countText(state)}예요.` : added ? `백업을 합쳤어요. 새 기록 ${added}개를 더했어요.` : '백업을 합쳤어요. 이미 다 있는 기록이라 새로 더한 건 없어요.';
+  toast(msg); say(msg);
+  $('[data-j="bk-open"]').focus();
+}
+function takeBackup(text) {
+  const r = parseBackup(text);
+  if (r.err) { bk.err = r.err; bk.pending = null; renderJar(); const ta = $('#bk-text'); (ta || $('[data-j="bk-open"]')).focus(); return; }
+  bk.err = '';
+  // 이 브라우저에 기록이 없으면 덮어쓸 것도 없으니 바로 가져온다
+  if (isEmptyState(state)) { applyBackup(r.data, 'new'); return; }
+  bk.pending = r.data;
+  renderJar();
+  $('[data-j="bk-merge"]').focus();
+}
+async function exportBackup(how) {
+  if (isEmptyState(state)) { toast('아직 옮길 기록이 없어요.'); return; }
+  track('backup', { action: how });
+  if (how === 'code') {
+    copyText('JRS1.' + b64u.enc(JSON.stringify(backupData())), '백업 코드를 복사했어요. 새 기기에서 \'코드 붙여 넣기\'로 가져오세요.');
+    return;
+  }
+  const d = new Date(), name = `지름신 퇴치소 백업 ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`;
+  const r = await saveFile(name, JSON.stringify(backupData(), null, 2), 'application/json');
+  if (r === 'saved') toast('백업 파일을 저장했어요. 새 기기에서 \'백업 파일 가져오기\'로 여세요.');
+  // 파일로 받을 수 없는 곳이면 같은 내용을 코드로 대신 건넨다
+  else if (r === 'failed') copyText('JRS1.' + b64u.enc(JSON.stringify(backupData())), '여기서는 파일을 저장할 수 없어서 백업 코드를 대신 복사했어요.');
+}
+function onJarChange(ev) {
+  if (ev.target.id !== 'bk-input') return;
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  if (f.size > 5e6) { bk.err = '백업 파일이 너무 커요. 지름신 퇴치소에서 저장한 파일인지 확인해 주세요.'; renderJar(); $('[data-j="bk-open"]').focus(); return; }
+  const read = f.text ? f.text() : new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsText(f); });
+  read.then(takeBackup, () => { bk.err = '파일을 읽지 못했어요. 다시 골라 주세요.'; renderJar(); $('[data-j="bk-open"]').focus(); });
 }
 function onJarClick(ev) {
   const b = ev.target.closest('[data-j]');
   if (!b) return;
-  if (b.dataset.j === 'goal-edit') { goalEditing = true; renderJar(); const n = $('#goal-name'); if (n) n.focus(); return; }
-  if (b.dataset.j === 'del') {
-    if (!b.dataset.confirm) {
-      b.dataset.confirm = '1'; b.textContent = '정말 지울까요?';
-      say('한 번 더 누르면 기록이 지워져요.');
-      setTimeout(() => { if (b.isConnected) { delete b.dataset.confirm; b.textContent = '지우기'; } }, 8000);
-      return;
-    }
-    const li = b.closest('li'), id = li.dataset.id, key = li.dataset.kind === 'jar' ? 'jar' : 'bought';
+  const act = b.dataset.j, view = $('#jar-view');
+  if (act === 'goal-edit') { goalEditing = true; renderJar(); const n = $('#goal-name'); if (n) n.focus(); return; }
+  if (act === 'bk-file' || act === 'bk-code') { exportBackup(act === 'bk-file' ? 'file' : 'code'); return; }
+  if (act === 'bk-open') { bk.err = ''; $('#bk-input').click(); return; }
+  if (act === 'bk-paste') { bk.paste = !bk.paste; bk.err = ''; bk.pending = null; renderJar(); (bk.paste ? $('#bk-text') : $('[data-j="bk-paste"]')).focus(); return; }
+  if (act === 'bk-paste-close') { bk.paste = false; bk.err = ''; renderJar(); $('[data-j="bk-paste"]').focus(); return; }
+  if (act === 'bk-cancel') { bk.pending = null; renderJar(); $('[data-j="bk-open"]').focus(); say('가져오기를 그만뒀어요.'); return; }
+  if (act === 'bk-merge' || act === 'bk-replace') { if (bk.pending) applyBackup(bk.pending, act === 'bk-merge' ? 'merge' : 'replace'); return; }
+  const li = b.closest('li');
+  if (!li) return;
+  const id = li.dataset.id, again = key => { const row = $$('[data-id]', view).find(x => x.dataset.id === id), t = row && $(`[data-j="${key}"]`, row); if (t) t.focus(); };
+  if (act === 'del') { jarAsk = id; renderJar(); again('del-no'); say('이 기록을 지울까요?'); return; }
+  if (act === 'del-no') { jarAsk = null; renderJar(); again('del'); return; }
+  if (act === 'del-yes') {
+    const key = li.dataset.kind === 'jar' ? 'jar' : 'bought';
+    jarAsk = null;
     state[key] = state[key].filter(x => x.id !== id);
-    saveState(); keepFocus($('#jar-view'), renderJar); toast('기록을 지웠어요.');
+    saveState(); keepFocus(view, renderJar); toast('기록을 지웠어요.');
   }
 }
 function onJarSubmit(ev) {
+  if (ev.target.id === 'bk-form') { ev.preventDefault(); takeBackup($('#bk-text').value); return; }
   if (ev.target.id !== 'goal-form') return;
   ev.preventDefault();
   const name = $('#goal-name').value.trim(), amount = digits($('#goal-amt').value);
@@ -375,6 +679,7 @@ function updateBadges() {
   $('#wait-badge').textContent = state.wait.length ? String(state.wait.length) : '';
   const total = jarTotal();
   $('#jar-badge').textContent = total ? shortWon(total) : '';
+  renderDue(false);
 }
 function showView(v) {
   if (!['analyze', 'wait', 'jar'].includes(v)) v = 'analyze';
@@ -454,6 +759,7 @@ function start() {
     const a = current, act = b.dataset.act;
     if (act === 'resist' || act === 'hold' || act === 'bought') track('decide', { action: act });
     else if (act === 'copy' || act === 'card') track('share', { how: act });
+    else if (act === 'mine') track('shared_mine');
     // 결정을 기록하고 결정 바를 다시 그린다. 키보드로 눌렀다면 포커스를 바 안에 돌려놓는다.
     const settle = (d, msg) => {
       const refocus = document.activeElement === b;
@@ -496,7 +802,13 @@ function start() {
       track('feedback', { vote: a.voted });
       renderFeedback(a);
       if (refocus) $('#feedback .fb-done').focus();
-    } else if (act === 'copy') copyText(summaryText(a));
+    } else if (act === 'copy') copyText(shareText(a), '결과와 같은 결과를 여는 링크를 복사했어요.');
+    else if (act === 'mine') {
+      // 링크로 받은 결과를 보던 사람이 자기 것을 적도록 신고서를 비우고 품목 칸으로 데려간다
+      resetForm();
+      $('.slip').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+      $('#item').focus({ preventScroll: true });
+    }
     else if (act === 'card') openCard(a, b);
     else if (act === 'stop') { if (ai.ctl) ai.ctl.abort(); }
     else if (act === 'retry') runAI(a);
@@ -504,6 +816,15 @@ function start() {
   $('#wait-list').addEventListener('click', onWaitClick);
   $('#jar-view').addEventListener('click', onJarClick);
   $('#jar-view').addEventListener('submit', onJarSubmit);
+  $('#jar-view').addEventListener('change', onJarChange);
+  // 다른 탭에서 기록을 바꾸면 이 탭도 따라간다
+  window.addEventListener('storage', ev => {
+    if (ev.key !== STORE_KEY && ev.key !== null) return;
+    state = loadState(); waitAsk = null; jarAsk = null;
+    updateBadges();
+    if (!$('#view-wait').hidden) renderWait();
+    if (!$('#view-jar').hidden) renderJar();
+  });
   document.addEventListener('click', ev => {
     const g = ev.target.closest('[data-go]');
     if (g) { showView(g.dataset.go); window.scrollTo({ top: 0 }); focusView(g.dataset.go); }
@@ -521,21 +842,55 @@ function start() {
       : tabs[(i + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     next.focus(); showView(next.dataset.view);
   });
-  window.addEventListener('hashchange', () => showView(location.hash.slice(1)));
+  window.addEventListener('hashchange', () => {
+    // 이미 열린 탭에 공유 링크를 붙여 넣으면 새로 읽지 않고 주소 뒤만 바뀌니 여기서도 받는다
+    if (/^#s=/.test(location.hash)) {
+      const code = location.hash.slice(3);
+      try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 그대로 둔다 */ }
+      showView('analyze');
+      if (openShared(readShareCode(code) || { bad: true })) showSharedResult();
+      return;
+    }
+    showView(location.hash.slice(1));
+  });
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (current) { drawCrowd(current, false); renderCurve(current); } }, 150); });
   const mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
   if (mq && mq.addEventListener) mq.addEventListener('change', () => current && drawCrowd(current, false));
   new MutationObserver(() => current && drawCrowd(current, false)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  setInterval(() => { updateBadges(); if (!$('#view-wait').hidden) keepFocus($('#wait-list'), renderWait); }, 30000);
+  setInterval(() => { updateBadges(); renderDue(true); if (!$('#view-wait').hidden) keepFocus($('#wait-list'), renderWait); }, 30000);
 
   syncTypeUI();
   initAI();
   initCard();
-  const ex = EXAMPLES[0];
-  analyze({ item: ex.item, price: ex.price, type: 'auto', reasons: ex.reasons, since: ex.since, similar: !!ex.similar, wage: WAGE_MIN }, { example: true });
+  const shared = SHARED && openShared(SHARED);
+  if (!shared) {
+    const ex = EXAMPLES[0];
+    analyze({ item: ex.item, price: ex.price, type: 'auto', reasons: ex.reasons, since: ex.since, similar: !!ex.similar, wage: WAGE_MIN }, { example: true });
+  }
   updateBadges();
-  showView(location.hash.slice(1));
+  showView(shared ? 'analyze' : location.hash.slice(1));
+  if (shared) showSharedResult();
+}
+// 받은 공유 링크로 분석을 그린다. 보낸 사람의 시급은 없으니 최저임금으로 계산하고, 결정 기록·통계의 '분석'으로는 세지 않는다.
+function openShared(x) {
+  if (!x || x.bad) { setTimeout(() => toast('공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.'), 300); return false; }
+  fillForm(x, 'link');
+  const a = analyzeLocal({ item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN });
+  a.example = true; a.shared = { score: x.score };
+  renderResult(a, 'shared');
+  track('open_shared', { cat: a.type, item: a.entryId || 'other', verdict: a.level.key });
+  return true;
+}
+function showSharedResult() {
+  requestAnimationFrame(() => {
+    $('#result').scrollIntoView({ block: 'start' });
+    $('#sec-verdict h2').focus({ preventScroll: true });
+  });
+}
+function resetForm() {
+  fillForm({ item: '', price: null, type: 'auto', reasons: [], since: SINCE[1][0], similar: false });
+  exFill = null;
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
 else start();
