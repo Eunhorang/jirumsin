@@ -198,6 +198,14 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .money span { color: var(--ink-2); font-weight: 600; }
 .money.sm input { padding: 7px 10px; width: 8.5em; }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 예시 버튼은 스크립트가 채운다. 글꼴을 기다리지 않고 먼저 그린 첫 화면에서 아래 칸이 밀려 내려가지 않게
+   채우기 전(:empty)에만 버튼 줄 높이만큼 자리를 잡아 둔다. 줄 수는 휴대폰 1줄(옆으로 밀기), 561~979px 2줄, 980px부터 1줄이다.
+   예시 개수나 버튼 크기를 바꾸면 이 값도 다시 잰다. */
+.examples:empty { min-height: 35px; }
+@media (max-width: 979px) { .examples:empty { min-height: 76px; } }
+@media (max-width: 979px) and (pointer: coarse) { .examples:empty { min-height: 94px; } }
+@media (min-width: 980px) and (pointer: coarse) { .examples:empty { min-height: 44px; } }
+@media (max-width: 560px) { .examples:empty { min-height: 48px; } }
 .ex {
   border: 1px dashed var(--rule); background: transparent; color: var(--ink-2);
   padding: 6px 12px; border-radius: var(--r-sm); font-size: var(--t-xs);
