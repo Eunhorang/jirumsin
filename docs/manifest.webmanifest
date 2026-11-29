@@ -1,16 +1,35 @@
 {
+  "id": "/",
   "name": "지름신 퇴치소",
   "short_name": "지름신 퇴치소",
   "description": "사고 싶은 물건·구독·명품·주식을 입력하면 세계 보유율, 구매 심리, 진짜 비용을 분석해 충동구매를 막아 주는 앱",
   "lang": "ko",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "browser",
   "background_color": "#F2D04B",
   "theme_color": "#E5E8EC",
+  "categories": ["finance", "shopping", "lifestyle"],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "보류함",
+      "short_name": "보류함",
+      "description": "보류해 둔 것과 남은 시간 보기",
+      "url": "./#wait",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "참은 돈 저금통",
+      "short_name": "저금통",
+      "description": "참은 돈 합계와 목표 보기",
+      "url": "./#jar",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }
