@@ -271,9 +271,9 @@ function readForm() {
   return {
     item: $('#item').value.trim(),
     price: digits($('#price').value),
-    type: ($('input[name="type"]:checked') || {}).value || 'auto',
-    reasons: $$('input[name="reason"]:checked').filter(x => !x.closest('[hidden]')).map(x => x.value),
-    since: ($('input[name="since"]:checked') || {}).value || 'days',
+    type: ($('#type-seg input:checked') || {}).value || 'auto',
+    reasons: $$('#reasons input:checked').filter(x => !x.closest('[hidden]')).map(x => x.value),
+    since: ($('#since-seg input:checked') || {}).value || 'days',
     similar: $('#similar').checked,
     wage: digits($('#wage').value) || WAGE_MIN,
   };
@@ -282,9 +282,9 @@ function readForm() {
 function fillForm(x, from = 'example') {
   $('#item').value = x.item;
   $('#price').value = x.price ? comma(x.price) : '';
-  $$('input[name="type"]').forEach(r => { r.checked = r.value === (x.type || 'auto'); });
-  $$('input[name="reason"]').forEach(c => { c.checked = (x.reasons || []).includes(c.value); });
-  $$('input[name="since"]').forEach(r => { r.checked = r.value === (x.since || 'days'); });
+  $$('#type-seg input').forEach(r => { r.checked = r.value === (x.type || 'auto'); });
+  $$('#reasons input').forEach(c => { c.checked = (x.reasons || []).includes(c.value); });
+  $$('#since-seg input').forEach(r => { r.checked = r.value === (x.since || 'days'); });
   $('#similar').checked = !!x.similar;
   exFill = { from, item: x.item, price: $('#price').value, type: x.type || 'auto', reasons: [...(x.reasons || [])].sort().join(), since: x.since || 'days', similar: !!x.similar };
   priceOk = null;
@@ -298,11 +298,11 @@ function clearExample() {
   const text = $('#item').value.trim();
   const was = classify(exFill.item, 'auto').entry, now = text ? classify(text, 'auto').entry : null;
   if (was && now && was.id === now.id) return; // 같은 물건을 고쳐 적는 중이면 그대로 둔다
-  const x = exFill, gone = [], pick = (name, v) => $(`input[name="${name}"][value="${v}"]`);
+  const x = exFill, gone = [], pick = (name, v) => $(`#${{ type: 'type-seg', since: 'since-seg' }[name]} input[value="${v}"]`);
   exFill = null;
   if (x.price && $('#price').value === x.price) { $('#price').value = ''; gone.push('가격'); }
   if (x.type !== 'auto' && pick('type', x.type).checked) { pick('type', 'auto').checked = true; gone.push('종류'); }
-  const boxes = $$('input[name="reason"]');
+  const boxes = $$('#reasons input');
   if (x.reasons && boxes.filter(c => c.checked).map(c => c.value).sort().join() === x.reasons) { boxes.forEach(c => { c.checked = false; }); gone.push('이유'); }
   if (x.since !== SINCE[1][0] && pick('since', x.since).checked) { pick('since', SINCE[1][0]).checked = true; gone.push('시기'); }
   if (x.similar && $('#similar').checked) { $('#similar').checked = false; gone.push('보유 여부'); }
@@ -314,7 +314,7 @@ function clearExample() {
   say(msg);
 }
 function syncTypeUI() {
-  const choice = ($('input[name="type"]:checked') || {}).value || 'auto';
+  const choice = ($('#type-seg input:checked') || {}).value || 'auto';
   const text = $('#item').value.trim();
   const m = text ? classify(text, choice) : null;
   const type = choice !== 'auto' ? choice : m ? m.type : 'goods';
@@ -863,7 +863,7 @@ function start() {
   $('#type-hint').addEventListener('click', ev => {
     const b = ev.target.closest('[data-type]');
     if (!b) return;
-    const r = $(`input[name="type"][value="${b.dataset.type}"]`);
+    const r = $(`#type-seg input[value="${b.dataset.type}"]`);
     r.checked = true;
     priceOk = null;
     markStale({ target: r }); // 코드로 바꾼 선택은 change가 오지 않으니 직접 알린다
