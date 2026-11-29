@@ -50,7 +50,13 @@ function wrapText(g, text, maxW, max) {
 
 async function makeCard(a) {
   const C = CARD_C, F = CARD_F, W = 1080, PX = 96, PW = 888, IX = PX + 56, IW = PW - 112, TOP = 188;
-  const rows = receiptRows(a).filter(r => r[0] !== 'ctl'), o = a.own, stamp = a.level.stamp.split('\n');
+  // 공유용 그림에는 내 시급이 드러나지 않게 한다. 노동 시간과 가격을 함께 보면 시급을 거꾸로 셀 수 있어서,
+  // 최저임금으로 계산했을 때만 '최저임금 기준'으로 노동 시간을 남기고, 직접 넣은 시급이면 그 줄을 뺀다.
+  const minWage = a.money.wage === WAGE_MIN;
+  const rows = receiptRows(a).filter(r => r[0] !== 'ctl')
+    .filter(r => !(r[0] === 'line' && /노동 시간/.test(r[1]) && !minWage))
+    .map(r => (r[0] === 'line' && /노동 시간/.test(r[1]) ? ['line', r[1].replace(/\s*\(시급[^)]*\)/, '') + ' (최저임금 기준)', r[2], r[3]] : r));
+  const o = a.own, stamp = a.level.stamp.split('\n');
   const tiles = swapTiles(a.type === 'sub' ? a.money.y1 : a.money.base);
   const t = {
     meta: `지름신 퇴치소 · No.${receiptNo(a)} · ${nowStamp()}`,
