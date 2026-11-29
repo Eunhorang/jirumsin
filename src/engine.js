@@ -86,9 +86,20 @@ function classify(text, choice) {
     for (const k of e.kws) if (k.length > len && n.includes(k)) len = k.length;
     if (!len) continue;
     const t = CATS[e.cat].type;
-    let score = len * 10;
+    let score = len * 10 - (e.weak ? 1 : 0); // 같은 길이로 겹치면 일반 품목(가방·신발·액세서리)이 진다
     if (hint) score += t === hint ? 6 : isNear(t, hint) ? 0 : -6;
     if (!best || score > best.score) best = { e, score };
+  }
+  // 일반 품목(weak)이 이겼더라도 명품·보석 브랜드가 함께 맞았으면 브랜드를 고른다
+  if (best && best.e.weak === 'luxury') {
+    let lux = null;
+    for (const e of KB) {
+      if (e.weak || CATS[e.cat].type !== 'luxury') continue;
+      let len = 0;
+      for (const k of e.kws) if (k.length > len && n.includes(k)) len = k.length;
+      if (len && (!lux || len > lux.len)) lux = { e, len };
+    }
+    if (lux) best = { e: lux.e, score: best.score };
   }
   let entry = best ? best.e : null;
   let type = choice !== 'auto' ? choice : entry ? CATS[entry.cat].type : hint || 'goods';
