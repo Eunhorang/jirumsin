@@ -804,7 +804,9 @@ function start() {
       if (refocus) $('#feedback .fb-done').focus();
     } else if (act === 'copy') copyText(shareText(a), '결과와 같은 결과를 여는 링크를 복사했어요.');
     else if (act === 'mine') {
-      // 링크로 받은 결과를 보던 사람이 자기 것을 적도록 신고서를 비우고 품목 칸으로 데려간다
+      // 링크로 받은 결과를 보던 사람이 자기 것을 적도록 신고서를 비우고 품목 칸으로 데려간다.
+      // render.js에 '다른 것 따져 보기'(newSlip, 시급은 남김)가 있으면 같은 길을 쓴다.
+      if (typeof newSlip === 'function') { newSlip(); return; }
       resetForm();
       $('.slip').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
       $('#item').focus({ preventScroll: true });
