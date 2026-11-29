@@ -172,12 +172,20 @@ function syncTypeUI() {
 function checkPrice(inp) {
   if (!inp.price || inp.price === priceOk) return true;
   const m = classify(inp.item, inp.type), e = m.entry;
-  if (!e || !e.price || m.type === 'invest') return true;
-  const r = inp.price / e.price;
-  if (r <= 10 && r >= 0.1) return true;
+  if (m.type === 'invest') return true;
+  let msg;
+  if (e && e.price) {
+    const r = inp.price / e.price;
+    if (r <= 10 && r >= 0.1) return true;
+    msg = `${e.label}의 보통 가격은 ${m.type === 'sub' ? '월 ' : ''}${krw(e.price)}쯤이에요.`;
+  } else {
+    // 사전에 없는 물건도 0을 몇 개 더 누른 듯한 금액이면 묻는다(구독 월 100만 원 넘게, 그 밖은 10억 원 이상)
+    if (m.type === 'sub' ? inp.price <= 1e6 : inp.price < 1e9) return true;
+    msg = m.type === 'sub' ? '한 달 요금으로는 아주 큰 금액이에요.' : '아주 큰 금액이에요.';
+  }
   priceOk = inp.price;
   const hint = $('#price-hint');
-  hint.textContent = `${e.label}의 보통 가격은 ${m.type === 'sub' ? '월 ' : ''}${krw(e.price)}쯤이에요. 적은 ${krw(inp.price)}이 맞으면 '지름신 퇴치하기'를 한 번 더 눌러 주세요.`;
+  hint.textContent = `${msg} 적은 ${krw(inp.price)}${j(krw(inp.price), '이/가')} 맞으면 '지름신 퇴치하기'를 한 번 더 눌러 주세요.`;
   hint.classList.add('is-check');
   $('#price').focus(); // 가격 칸이 이 안내를 설명으로 달고 있어서, 포커스가 가면 화면 읽기 프로그램도 읽는다
   return false;
