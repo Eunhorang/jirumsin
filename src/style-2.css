@@ -257,8 +257,18 @@
 .coin { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: var(--charm); box-shadow: inset 0 0 0 3px var(--charm-red); animation: coin .9s ease-in both; pointer-events: none; }
 
 /* ── 바닥글·알림 ───────────────────────── */
-.foot { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: var(--t-xs); display: grid; gap: 6px; }
+.foot { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: var(--t-xs); display: grid; gap: 14px; }
 .foot a { color: var(--ink-2); }
+.foot-brand { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-weight: 600; }
+.seal.seal-sm { width: 32px; height: 32px; font-size: var(--t-xs); border-radius: var(--r-xs); box-shadow: inset 0 0 0 2px var(--red), inset 0 0 0 3px var(--on-red); }
+.foot-notes { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 28px; }
+.foot-notes div { display: grid; gap: 2px; align-content: start; }
+.foot-notes dt { font-weight: 700; color: var(--ink-2); }
+.foot-notes dd { margin: 0; line-height: 1.55; }
+@media (max-width: 760px) {
+  .foot-notes { grid-template-columns: minmax(0, 1fr); }
+  .foot-notes div { grid-template-columns: 2.6em minmax(0, 1fr); gap: 10px; }
+}
 .toast {
   position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 50;
   transform: translate(-50%, 16px); opacity: 0; pointer-events: none;

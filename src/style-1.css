@@ -154,6 +154,22 @@ h2[tabindex="-1"]:focus { outline: none; }
 .intro h2 { font-family: var(--font-display); font-weight: 400; font-size: var(--t-hero); letter-spacing: -.02em; line-height: 1.08; }
 .intro h2 em { font-style: normal; color: var(--red); }
 .intro p { color: var(--ink-2); font-size: var(--t-lg); max-width: 40em; }
+/* 처음 온 사람에게 쓰는 순서를 한 줄로 보여 준다. 영수증 줄처럼 점선으로 잇고, 카드처럼 상자를 두르지 않는다 */
+.steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 46em; counter-reset: st; }
+.steps li { counter-increment: st; display: grid; gap: 2px; align-content: start; padding: 10px 14px 0 0; border-top: 2px dotted var(--field); min-width: 0; }
+.steps li + li { padding-left: 14px; border-left: 1px solid var(--rule); }
+.steps b { font-size: var(--t-md); font-weight: 700; color: var(--ink); }
+.steps b::before { content: counter(st); font-family: var(--font-mono); font-weight: 400; color: var(--ink-3); margin-right: 6px; }
+.steps span { font-size: var(--t-sm); color: var(--ink-2); }
+@media (max-width: 560px) {
+  .intro { padding-block: 20px 18px; }
+  .intro p { font-size: var(--t-md); }
+  .steps li { padding-right: 8px; }
+  .steps li + li { padding-left: 8px; }
+  .steps b { font-size: var(--t-sm); }
+  .steps b::before { margin-right: 4px; }
+  .steps span { font-size: var(--t-xs); }
+}
 
 /* ── 지름 신고서 ───────────────────────── */
 .slip {
