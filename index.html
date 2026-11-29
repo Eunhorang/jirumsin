@@ -728,11 +728,13 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
       </div>
       <noscript><p class="hint is-check noscript-note" role="note" style="margin-bottom:16px">이 앱은 자바스크립트가 켜져 있어야 동작해요. 브라우저 설정에서 자바스크립트를 켠 뒤 다시 열어 주세요. 꺼져 있는 동안 적은 내용은 어디에도 보내지 않아요.</p></noscript>
       <!-- method="dialog": 스크립트가 꺼졌거나 아직 준비되지 않았을 때 제출해도 품목·가격이 주소(GET)에 실려 서버로 가지 않는다.
-           dialog 밖의 폼이라 아무 데도 보내지 않고, submit 이벤트는 그대로 일어나 app.js가 분석을 처리한다. -->
+           dialog 밖의 폼이라 아무 데도 보내지 않고, submit 이벤트는 그대로 일어나 app.js가 분석을 처리한다.
+           dialog를 모르는 구형 Safari(15.4 미만)는 GET으로 제출할 수 있어서, 이 폼에 미리 적힌 입력칸에는 name을 달지 않는다.
+           name이 없는 칸은 제출에 실리지 않는다. app.js는 값을 id로 읽는다(#item, #price, #similar, #wage). -->
       <form class="form" id="form" method="dialog" novalidate>
         <div class="field">
           <label for="item">무엇을 사고 싶나요?</label>
-          <input class="input input-item" id="item" name="item" type="text" autocomplete="off" maxlength="60" placeholder="예: 아이폰, 넷플릭스, 롤렉스, 테슬라 주식">
+          <input class="input input-item" id="item" type="text" autocomplete="off" maxlength="60" placeholder="예: 아이폰, 넷플릭스, 롤렉스, 테슬라 주식">
           <p class="hint is-check" id="item-err" hidden>무엇을 사고 싶은지 먼저 적어 주세요.</p>
           <div class="examples" id="examples" role="group" aria-label="예시로 채워 보기"></div>
           <p class="hint" id="ex-note" hidden></p>
@@ -740,7 +742,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
         <div class="row">
           <div class="field">
             <label for="price" id="price-label">가격</label>
-            <div class="money"><input id="price" name="price" type="text" inputmode="numeric" autocomplete="off" placeholder="모르면 비워 두세요" aria-describedby="price-hint"><span>원</span></div>
+            <div class="money"><input id="price" type="text" inputmode="numeric" autocomplete="off" placeholder="모르면 비워 두세요" aria-describedby="price-hint"><span>원</span></div>
             <p class="hint" id="price-hint">비워 두면 보통 가격으로 계산해요.</p>
           </div>
           <fieldset class="field" aria-describedby="type-hint">
@@ -825,11 +827,11 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
    옷·가구처럼 거의 모두 가진 생필품이나 목적지가 정해지지 않은 여행은 "몇 %가 가졌나"로 견줄 수 없어서
    보유율 칸을 null로 두고 덧붙임의 ownNote(숫자 대신 보여 줄 한 문장)를 쓴다. basic은 생필품 표시다.
    투자 항목의 note는 과거 최대 하락 설명이니 섞지 않는다.
-   weak: 'luxury'는 일반 품목(가방·신발·액세서리)이라는 표시다. 명품·보석 브랜드가 함께 맞으면 낱말 길이와 상관없이 브랜드 쪽이 먼저다
-   ('샤넬 숄더백'은 명품, '에코백'은 가방). */
+   weak: 'luxury'는 일반 품목(가방·신발)이라는 표시다. 명품·보석 브랜드가 함께 맞으면 브랜드 쪽이 먼저다('샤넬 숄더백'은 명품).
+   acc는 기기 액세서리, not은 함께 있으면 고르지 않을 낱말이다. 자세한 규칙은 engine.js의 classify 위에 있다. */
 const ITEMS = [
   // 기기 액세서리: '아이폰 케이스'처럼 기기 이름과 같은 길이로 겹치면 위에 있는 항목이 먼저라 맨 앞에 둔다
-  ['accessory', '케이스|폰케이스|휴대폰케이스|아이폰케이스|갤럭시케이스|에어팟케이스|아이패드케이스|맥북케이스|액정필름|보호필름|강화유리|충전기|고속충전기|보조배터리|맥세이프|케이블|그립톡|워치밴드|워치스트랩|애플워치밴드|애플워치스트랩', '기기 액세서리', 'generic', null, null, null, null, 30000, '흔한 소모품이라 세계 보유율로 견주지 않았어요.', { ownNote: '휴대폰·기기 액세서리는 흔한 물건이에요.', basic: true, weak: 'luxury' }],
+  ['accessory', '케이스|폰케이스|휴대폰케이스|아이폰케이스|갤럭시케이스|에어팟케이스|아이패드케이스|맥북케이스|액정필름|보호필름|강화유리|충전기|고속충전기|보조배터리|맥세이프|케이블|그립톡|워치밴드|워치스트랩|애플워치밴드|애플워치스트랩|필름|폰줄|거치대', '기기 액세서리', 'generic', null, null, null, null, 30000, '흔한 소모품이라 세계 보유율로 견주지 않았어요.', { ownNote: '휴대폰·기기 액세서리는 흔한 물건이에요.', basic: true, acc: true, not: '카메라|폴라로이드|인스탁스|필름사진' }],
   // 스마트폰·전자기기
   ['iphone', '아이폰|iphone', '아이폰', 'phone', 17, 14, 19, 25, 1550000, '사용 중인 아이폰 약 14억~16억 대(업계 추정). 여러 대 쓰는 사람을 빼고 인구 대비로 환산했어요.'],
   ['foldable', '폴더블|폴드|플립|zfold|zflip', '폴더블폰', 'phone', 0.8, 0.5, 1.1, 8, 2300000, '폴더블폰 누적 출하 약 1억 대 안팎(업계 추정) 중 지금 쓰이는 기기 기준이에요.'],
@@ -860,7 +862,7 @@ const ITEMS = [
   ['massage', '안마의자|마사지체어|바디프랜드|코지마|휴테크|세라젬|massagechair', '안마의자', 'appliance', 0.3, 0.1, 0.5, 5, 3000000, '주요 시장(한국·일본·중국)의 보급률로 대략 환산했어요.'],
   // 같은 길이로 겹치면 위의 다이슨·로봇청소기가 먼저다('다이슨 청소기'는 다이슨)
   ['vacuum', '무선청소기|청소기|스틱청소기|비스포크제트|코드제로|차이슨', '무선 청소기', 'appliance', 5, 2, 10, 35, 700000, '무선 청소기 보급률을 지역별로 대략 추정했어요. 한국은 보급률이 높은 편이에요.'],
-  ['clothcare', 'lg스타일러|엘지스타일러|스타일러옷|의류관리기|에어드레서|슈드레서|슈케어', '의류관리기', 'appliance', 0.1, 0.05, 0.2, 8, 1800000, '의류관리기는 주로 한국에서 팔리는 가전이라 세계 보유율은 아주 낮아요. 대략 추정이에요.'],
+  ['clothcare', '스타일러|lg스타일러|엘지스타일러|의류관리기|에어드레서|슈드레서|슈케어', '의류관리기', 'appliance', 0.1, 0.05, 0.2, 8, 1800000, '의류관리기는 주로 한국에서 팔리는 가전이라 세계 보유율은 아주 낮아요. 대략 추정이에요.', { not: '헤어|머리|에어랩|airwrap|고데기|드라이기|볼륨' }],
   ['coffee', '커피머신|에스프레소머신|네스프레소|nespresso|브레빌|breville|드롱기|delonghi|돌체구스토', '커피 머신', 'appliance', 3, 1, 6, 15, 600000, '가정용 커피 머신 보급 규모를 대략 추정했어요.', { hidden: .4, hiddenT: '캡슐·원두·세척 용품' }],
   ['massage_gun', '마사지건|마사지기|안마기|목안마기|발마사지기|테라건|theragun', '마사지기', 'appliance', 2, 1, 4, 10, 150000, '소형 마사지기 사용자 규모를 대략 추정했어요.'],
   ['projector', '빔프로젝터|프로젝터|projector|더프리스타일|홈시네마', '빔프로젝터', 'appliance', 1, 0.5, 2, 4, 800000, '가정용 프로젝터 보급 규모를 대략 추정했어요.'],
@@ -1071,6 +1073,11 @@ const UNITS = {
 /* ── 숫자·글자 도우미 ─────────────────────── */
 const WAGE_MIN = 10320;   // 2026년 최저임금(시간당)
 const RATE = 0.05;        // 기회비용 계산에 쓰는 연 수익률 가정
+// 앱 전체의 금액 한도: 분석, 저금통·보류 기록, 공유 링크, 백업이 모두 이 값을 쓴다.
+// 구독은 1년 치를 기록하므로 월 요금은 그 12분의 1까지다.
+const MAX_WON = 1e12;
+const priceLimit = type => (type === 'sub' ? Math.floor(MAX_WON / 12) : MAX_WON);
+const USES_MAX = 30;      // 구독의 월 이용 횟수 상한(영수증 슬라이더와 공유 링크가 같이 쓴다)
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
@@ -1134,7 +1141,8 @@ function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = 
 
 /* ── 품목 찾기 ───────────────────────────── */
 const KB = ITEMS.map(([id, kw, label, cat, own, low, high, kr, price, basis, extra]) =>
-  ({ id, kws: kw.split('|').map(norm).filter(Boolean), label, cat, own, low, high, kr, price, basis, ...(extra || {}) }));
+  ({ id, kws: kw.split('|').map(norm).filter(Boolean), label, cat, own, low, high, kr, price, basis, ...(extra || {}),
+    notRe: extra && extra.not ? new RegExp(extra.not.split('|').map(norm).join('|')) : null }));
 const WORDS = {
   invest: /주식|주가|종목|매수|투자|etf|코인|상장|공모|배당|채권|펀드|주주/,
   sub: /구독|멤버십|요금제|월정액|정기결제|이용권/,
@@ -1146,29 +1154,37 @@ function detectWords(n) {
   for (const t of ['invest', 'sub', 'luxury', 'exp']) if (WORDS[t].test(n)) return t;
   return null;
 }
+// 품목 찾기 규칙(가장 긴 낱말이 이긴다)에 세 가지 예외를 둔다.
+// ① acc(기기 액세서리): 케이스·충전기·필름처럼 액세서리 낱말이 있으면 기기 이름이 더 길어도 액세서리다('아이폰 17 케이스').
+//    명품·보석 브랜드나 자동차와 겹치면 그쪽이 먼저다('샤넬 케이스', '전기차 충전기').
+// ② weak: 'luxury'(가방·신발): 명품·보석 브랜드가 함께 맞으면 브랜드가 먼저고('샤넬 숄더백'), 다른 품목과 같은 길이면 진다('캠핑 가방').
+// ③ not: 이 낱말이 함께 있으면 그 항목은 고르지 않는다('헤어 스타일러'는 의류관리기가 아니다).
+const ACC_OVER = new Set(['phone', 'device', 'console', 'appliance', 'hobby', 'generic']);
 function classify(text, choice) {
   const n = norm(text);
   const hint = choice !== 'auto' ? choice : detectWords(n);
-  let best = null;
+  const hits = [];
   for (const e of KB) {
-    let len = 0;
-    for (const k of e.kws) if (k.length > len && n.includes(k)) len = k.length;
-    if (!len) continue;
-    const t = CATS[e.cat].type;
-    let score = len * 10 - (e.weak ? 1 : 0); // 같은 길이로 겹치면 일반 품목(가방·신발·액세서리)이 진다
+    if (e.notRe && e.notRe.test(n)) continue;
+    let kw = '';
+    for (const k of e.kws) if (k.length > kw.length && n.includes(k)) kw = k;
+    if (!kw) continue;
+    const t = CATS[e.cat].type, len = kw.length;
+    let score = len * 10 - (e.weak ? 1 : 0);
     if (hint) score += t === hint ? 6 : isNear(t, hint) ? 0 : -6;
-    if (!best || score > best.score) best = { e, score };
+    hits.push({ e, kw, len, score, t });
   }
-  // 일반 품목(weak)이 이겼더라도 명품·보석 브랜드가 함께 맞았으면 브랜드를 고른다
-  if (best && best.e.weak === 'luxury') {
-    let lux = null;
-    for (const e of KB) {
-      if (e.weak || CATS[e.cat].type !== 'luxury') continue;
-      let len = 0;
-      for (const k of e.kws) if (k.length > len && n.includes(k)) len = k.length;
-      if (len && (!lux || len > lux.len)) lux = { e, len };
-    }
-    if (lux) best = { e: lux.e, score: best.score };
+  let best = null;
+  for (const h of hits) if (!best || h.score > best.score) best = h;
+  if (best) {
+    const lux = hits.filter(h => h.t === 'luxury' && !h.e.weak && !h.e.acc).sort((p, q) => q.len - p.len)[0];
+    const acc = hits.find(h => h.e.acc);
+    // 액세서리보다 앞서는 것: 명품·보석 브랜드, 그리고 기기가 아닌 품목(자동차 등)
+    const strong = hits.filter(h => !h.e.acc && !h.e.weak && !ACC_OVER.has(h.e.cat)).sort((p, q) => q.score - p.score)[0];
+    if (best.e.weak === 'luxury' && lux) best = lux;
+    else if (best.e.acc && (lux || strong)) best = lux || strong;
+    // 액세서리 낱말이 이긴 품목 낱말 안에 들어 있으면('스틸케이스', '후지필름') 액세서리가 아니다
+    else if (acc && best !== acc && !lux && ACC_OVER.has(best.e.cat) && !best.kw.includes(acc.kw) && (!hint || acc.t === hint || isNear(acc.t, hint))) best = acc;
   }
   let entry = best ? best.e : null;
   let type = choice !== 'auto' ? choice : entry ? CATS[entry.cat].type : hint || 'goods';
@@ -1216,7 +1232,7 @@ function costParams(m) {
 function computeMoney(a) {
   const c = a.cost, inp = a.input, wage = inp.wage || WAGE_MIN, m = { wage };
   if (a.type === 'sub') {
-    const M = a.price, usesM = clamp(Math.round(inp.usesM || c.usesM || 8), 1, 60);
+    const M = a.price, usesM = clamp(Math.round(inp.usesM || c.usesM || 8), 1, USES_MAX);
     Object.assign(m, { M, usesM, y1: M * 12, y5: M * 60, y10: M * 120, perUse: M / usesM, base: M * 12,
       fvSub: M * ((Math.pow(1 + RATE / 12, 120) - 1) / (RATE / 12)) });
     m.hours = m.y1 / wage;
@@ -1829,6 +1845,7 @@ function renderActions(a) {
     <p class="lead">필요한 소비라면 괜찮아요. 아래만 확인하고 사세요.</p>
     <ul>${checks.map((t, i) => `<li><label class="check"><input type="checkbox" id="chk-${i}"> ${esc(t)}</label></li>`).join('')}</ul>
     <div><button class="btn" type="button" data-act="bought">샀다고 기록하기</button></div>`;
+  lockDecisions(a); // app.js: 새 신고서로 넘어간 이전 결과면 다시 그린 버튼도 끈다
 }
 // 분석이 도움이 됐는지 묻는다. 통계가 붙은 Pages판에서 직접 돌린 분석에만 있고(첫 화면 예시에는 없다), 한 분석에 한 번만 받는다.
 function renderFeedback(a) {
@@ -1903,7 +1920,10 @@ function sharedNote(a) {
   let t = '친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.';
   if (sh.why === 'c') t += ` 친구 화면은 Claude 정밀 분석${diff ? `(충동 지수 ${sh.score}점)` : ''}을 거친 결과였는데, 링크에는 그 분석이 담기지 않아 앱에 담긴 통계로 다시 계산했어요.`;
   else if (diff && sh.why === 'w') t += ` 친구는 자기 시급으로 계산해서 충동 지수가 친구 화면(${sh.score}점)과 달라요.`;
-  else if (diff) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 그 뒤 앱의 통계가 바뀌어 조금 다를 수 있어요.`;
+  // 2판은 보낸 쪽이 원인을 알려 주므로, 원인이 없는데 다르면 그 뒤 앱이 바뀐 경우뿐이다
+  else if (diff && sh.ver === 2) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 그 뒤 앱의 통계나 기준값(최저임금 등)이 바뀌어 조금 달라요.`;
+  // 1판 링크는 원인을 담지 않아서 가능한 원인을 모두 알린다
+  else if (diff) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 친구가 넣은 시급, Claude 정밀 분석, 그 뒤 바뀐 앱의 통계나 기준값 가운데 무엇 때문인지는 이 링크로는 알 수 없어요.`;
   return t;
 }
 function aiPrompt(a) {
@@ -1969,9 +1989,11 @@ function applyAI(a, o) {
   switch (o.k) {
     case 'meta': {
       let changed = false;
-      const p = numIn(o.price, 100, 1e11);
+      const retype = a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type;
+      // Claude가 준 가격도 앱 전체 금액 한도(구독은 1년 치 기준) 안에서만 쓴다
+      const p = numIn(o.price, 100, priceLimit(retype ? o.type : a.type));
       if (a.priceSource !== 'user' && p) { a.price = p; a.priceSource = 'ai'; changed = true; }
-      if (a.input.type === 'auto' && !a.entryId && ['goods', 'sub', 'luxury', 'invest', 'exp'].includes(o.type) && o.type !== a.type) {
+      if (retype) {
         a.type = o.type; a.cat = GENERIC_CAT[o.type]; a.cost = costParams({ cat: a.cat, entry: null }); changed = true;
       }
       if (changed) { recompute(a); renderVerdict(a, false); renderReceipt(a); renderCurve(a); renderActions(a); flash('sec-receipt'); }
@@ -2121,7 +2143,7 @@ function chatRules(a) {
 }
 async function sendChat(a) {
   const box = $('#chat-in'), text = box.value.trim();
-  if (!text || ai.chatBusy || !ai.fn) return;
+  if (!text || ai.chatBusy || !ai.fn || a.retired || current !== a) return; // 새 신고서로 넘어간 이전 결과로는 담판을 새로 열지 않는다
   ai.turns.push({ role: 'user', content: text });
   box.value = '';
   const msgs = $('#msgs');
@@ -2144,7 +2166,7 @@ async function sendChat(a) {
   } finally {
     ai.chatBusy = false;
     const b = $('#chat-go');
-    if (b) b.disabled = false;
+    if (b) b.disabled = !!a.retired;
   }
 }
 
@@ -2378,7 +2400,9 @@ function initCard() {
 /* ── 기록 저장 (이 브라우저에만) ─────────── */
 const STORE_KEY = 'jirumsin.v1';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const emptyState = () => ({ jar: [], bought: [], wait: [], goal: null });
+// done: 보류함에서 처리한(참음·삼·취소) 보류의 id. 옛 백업을 합칠 때 같은 보류가 되살아나지 않게 남긴다.
+const emptyState = () => ({ jar: [], bought: [], wait: [], goal: null, done: [] });
+const ID_RE = /^[0-9a-z_-]{1,40}$/i;
 // 사생활 보호 모드나 막힌 iframe에서는 localStorage를 읽기만 해도 오류가 나거나, 쓰기가 늘 실패한다
 const STORE_OK = (() => {
   try { const k = STORE_KEY + '.test'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; }
@@ -2394,11 +2418,12 @@ function cleanList(v, kind) {
     if (!x || typeof x !== 'object') continue;
     const name = cleanStr(x.name, 60);
     if (!name) continue;
-    let id = cleanStr(x.id, 40).replace(/[^0-9a-z_-]/gi, '');
-    if (!id || seen.has(id)) id = uid();
+    const at = cleanNum(x.at, T0, now + 864e5) ?? now, amount = Math.round(cleanNum(x.amount, 0, MAX_WON) ?? 0);
+    // id가 없는 옛 기록은 내용으로 id를 만든다. 같은 백업을 두 번 가져와도 같은 id가 되어 늘지 않는다.
+    let id = cleanStr(x.id, 40).replace(/[^0-9a-z_-]/gi, '') || 'r' + hash(`${kind}|${name}|${amount}|${at}|${x.until}`).toString(36);
+    if (seen.has(id)) { let k = 2; while (seen.has(`${id}-${k}`)) k++; id = `${id}-${k}`; }
     seen.add(id);
-    const at = cleanNum(x.at, T0, now + 864e5) ?? now;
-    const r = { id, name, amount: Math.round(cleanNum(x.amount, 0, 1e13) ?? 0), at };
+    const r = { id, name, amount, at };
     if (kind === 'wait') {
       r.type = REC_TYPES.includes(x.type) ? x.type : 'goods';
       r.until = cleanNum(x.until, at, at + 400 * 864e5) ?? at + 72 * 3600e3;
@@ -2406,16 +2431,19 @@ function cleanList(v, kind) {
       if (ext) r.ext = Math.round(ext);
     }
     if (kind === 'bought' && x.need === true) r.need = true;
+    // 보류함에서 처리해 생긴 기록이면 원래 보류 id를 남긴다
+    if (kind !== 'wait' && typeof x.from === 'string' && ID_RE.test(x.from)) r.from = x.from;
     out.push(r);
   }
   return out;
 }
 function cleanGoal(g) {
   if (!g || typeof g !== 'object') return null;
-  const name = cleanStr(g.name, 30), amount = Math.round(cleanNum(g.amount, 0, 1e13) ?? 0);
+  const name = cleanStr(g.name, 30), amount = Math.round(cleanNum(g.amount, 0, MAX_WON) ?? 0);
   return name && amount > 0 ? { name, amount } : null;
 }
-const cleanState = s => ({ jar: cleanList(s.jar, 'jar'), bought: cleanList(s.bought, 'bought'), wait: cleanList(s.wait, 'wait'), goal: cleanGoal(s.goal) });
+const cleanDone = v => Array.isArray(v) ? [...new Set(v.filter(x => typeof x === 'string' && ID_RE.test(x)))] : [];
+const cleanState = s => ({ jar: cleanList(s.jar, 'jar'), bought: cleanList(s.bought, 'bought'), wait: cleanList(s.wait, 'wait'), goal: cleanGoal(s.goal), done: cleanDone(s.done) });
 function loadState() {
   let raw = null;
   try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return emptyState(); }
@@ -2552,7 +2580,8 @@ const priceBand = won => won < 3e4 ? 'under3' : won < 1e5 ? '3to10' : won < 5e5 
 /* ── 결과 공유 링크 ─────────────────────────
    받은 사람이 링크를 열면 같은 신고서로 바로 분석이 나오게, 입력을 주소의 # 뒤(#s=)에 짧게 담는다.
    # 뒤는 브라우저가 서버로 보내지 않는다. 받는 쪽에서는 Umami 스크립트(defer)가 주소를 읽기 전에 지운다.
-   2판 [2, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유(0/1), 보낸 쪽 충동 지수, 월 이용 횟수(구독, 0=기본), 차이 원인]
+   2판 [2, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유(0/1), 보낸 쪽 충동 지수, 월 이용 횟수(구독 1~USES_MAX, 0=기본), 차이 원인]
+   금액은 앱 전체 한도(MAX_WON, 구독은 1년 치 기준)를 넘으면 열지 않고 그 이유를 알린다.
    1판 [1, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유, 충동 지수]도 계속 연다(이미 퍼진 링크).
    담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다.
    차이 원인: 'w' 보낸 쪽 시급 때문에 점수가 달랐음 · 'c' Claude 정밀 분석이 반영된 결과 · '' 없음 */
@@ -2569,7 +2598,7 @@ const b64u = {
 const SHARE_PRICE = {
   enc: won => (won && won > 0 ? Math.round(won) : 0),
   // 판마다 읽는 법. 잘못된 값이면 undefined, 미입력이면 null
-  dec: (v, ver) => (Number.isInteger(v) && v >= 0 && v <= 1e13 ? (v || null) : undefined),
+  dec: (v, ver) => (Number.isInteger(v) && v >= 0 ? (v || null) : undefined),
 };
 function shareCode(a) {
   const inp = a.input, usedAI = Object.values(a.ai || {}).some(Boolean);
@@ -2579,7 +2608,7 @@ function shareCode(a) {
   const type = usedAI && a.type !== classify(inp.item, inp.type || 'auto').type ? a.type : inp.type || 'auto';
   let why = usedAI ? 'c' : '';
   if (!why && (inp.wage || WAGE_MIN) !== WAGE_MIN && analyzeLocal({ ...inp, wage: WAGE_MIN }).score !== a.score) why = 'w';
-  const uses = a.type === 'sub' && inp.usesM ? clamp(Math.round(inp.usesM), 1, 60) : 0;
+  const uses = a.type === 'sub' && inp.usesM ? clamp(Math.round(inp.usesM), 1, USES_MAX) : 0;
   return b64u.enc(JSON.stringify([2, inp.item.slice(0, 60), SHARE_PRICE.enc(price), type, r, inp.since || 'days', inp.similar ? 1 : 0, a.score, uses, why]));
 }
 const shareLink = a => `${APP_URL}?utm_source=result_link#s=${shareCode(a)}`;
@@ -2600,11 +2629,13 @@ function readShareCode(code) {
     if (v[7] !== null && !(Number.isInteger(v[7]) && v[7] >= 0 && v[7] <= 100)) return null;
     let usesM = null, why = '';
     if (ver === 2) {
-      if (!(Number.isInteger(v[8]) && v[8] >= 0 && v[8] <= 60) || !['', 'c', 'w'].includes(v[9])) return null;
+      if (!(Number.isInteger(v[8]) && v[8] >= 0 && v[8] <= USES_MAX) || !['', 'c', 'w'].includes(v[9])) return null;
       usesM = v[8] || null; why = v[9];
     }
     const reasons = [...new Set([...v[4]].map(ch => SHARE_R[parseInt(ch, 36)]))];
-    return { item, price, type, reasons, since, similar: v[6] === 1, score: v[7], usesM, why };
+    // 형식은 맞지만 금액이 앱 한도를 넘는 링크(예: 한도가 생기기 전의 1판)는 이유를 따로 알린다
+    if (price && price > priceLimit(classify(item, type).type)) return { bad: true, why: 'amount' };
+    return { ver, item, price, type, reasons, since, similar: v[6] === 1, score: v[7], usesM, why };
   } catch (e) { return null; }
 }
 const SHARED = (() => {
@@ -2638,9 +2669,9 @@ function readForm() {
   return {
     item: $('#item').value.trim(),
     price: digits($('#price').value),
-    type: ($('input[name="type"]:checked') || {}).value || 'auto',
-    reasons: $$('input[name="reason"]:checked').filter(x => !x.closest('[hidden]')).map(x => x.value),
-    since: ($('input[name="since"]:checked') || {}).value || 'days',
+    type: ($('#type-seg input:checked') || {}).value || 'auto',
+    reasons: $$('#reasons input:checked').filter(x => !x.closest('[hidden]')).map(x => x.value),
+    since: ($('#since-seg input:checked') || {}).value || 'days',
     similar: $('#similar').checked,
     wage: digits($('#wage').value) || WAGE_MIN,
   };
@@ -2649,9 +2680,9 @@ function readForm() {
 function fillForm(x, from = 'example') {
   $('#item').value = x.item;
   $('#price').value = x.price ? comma(x.price) : '';
-  $$('input[name="type"]').forEach(r => { r.checked = r.value === (x.type || 'auto'); });
-  $$('input[name="reason"]').forEach(c => { c.checked = (x.reasons || []).includes(c.value); });
-  $$('input[name="since"]').forEach(r => { r.checked = r.value === (x.since || 'days'); });
+  $$('#type-seg input').forEach(r => { r.checked = r.value === (x.type || 'auto'); });
+  $$('#reasons input').forEach(c => { c.checked = (x.reasons || []).includes(c.value); });
+  $$('#since-seg input').forEach(r => { r.checked = r.value === (x.since || 'days'); });
   $('#similar').checked = !!x.similar;
   exFill = { from, item: x.item, price: $('#price').value, type: x.type || 'auto', reasons: [...(x.reasons || [])].sort().join(), since: x.since || 'days', similar: !!x.similar };
   priceOk = null;
@@ -2665,11 +2696,11 @@ function clearExample() {
   const text = $('#item').value.trim();
   const was = classify(exFill.item, 'auto').entry, now = text ? classify(text, 'auto').entry : null;
   if (was && now && was.id === now.id) return; // 같은 물건을 고쳐 적는 중이면 그대로 둔다
-  const x = exFill, gone = [], pick = (name, v) => $(`input[name="${name}"][value="${v}"]`);
+  const x = exFill, gone = [], pick = (name, v) => $(`#${{ type: 'type-seg', since: 'since-seg' }[name]} input[value="${v}"]`);
   exFill = null;
   if (x.price && $('#price').value === x.price) { $('#price').value = ''; gone.push('가격'); }
   if (x.type !== 'auto' && pick('type', x.type).checked) { pick('type', 'auto').checked = true; gone.push('종류'); }
-  const boxes = $$('input[name="reason"]');
+  const boxes = $$('#reasons input');
   if (x.reasons && boxes.filter(c => c.checked).map(c => c.value).sort().join() === x.reasons) { boxes.forEach(c => { c.checked = false; }); gone.push('이유'); }
   if (x.since !== SINCE[1][0] && pick('since', x.since).checked) { pick('since', SINCE[1][0]).checked = true; gone.push('시기'); }
   if (x.similar && $('#similar').checked) { $('#similar').checked = false; gone.push('보유 여부'); }
@@ -2681,7 +2712,7 @@ function clearExample() {
   say(msg);
 }
 function syncTypeUI() {
-  const choice = ($('input[name="type"]:checked') || {}).value || 'auto';
+  const choice = ($('#type-seg input:checked') || {}).value || 'auto';
   const text = $('#item').value.trim();
   const m = text ? classify(text, choice) : null;
   const type = choice !== 'auto' ? choice : m ? m.type : 'goods';
@@ -2706,6 +2737,16 @@ function syncTypeUI() {
 }
 // 사전에 있는 물건인데 적은 금액이 보통 가격의 10배를 넘거나 10분의 1도 안 되면, 0을 잘못 누르지 않았는지 분석 전에 한 번 묻는다
 function checkPrice(inp) {
+  // 앱 전체 금액 한도(MAX_WON)를 넘으면 분석하지 않고 그 자리에서 알린다. 다시 눌러도 넘어가지 않는다.
+  const lim = inp.price ? priceLimit(classify(inp.item, inp.type).type) : 0;
+  if (inp.price && inp.price > lim) {
+    const hint = $('#price-hint');
+    hint.textContent = lim < MAX_WON ? `구독은 1년 치가 1조 원을 넘지 않게, 월 ${krw(lim)}까지 적을 수 있어요.` : '금액은 1조 원까지 적을 수 있어요. 금액을 줄여서 다시 적어 주세요.';
+    hint.classList.add('is-check');
+    priceOk = null;
+    $('#price').focus();
+    return false;
+  }
   if (!inp.price || inp.price === priceOk) return true;
   const m = classify(inp.item, inp.type), e = m.entry;
   if (m.type === 'invest') return true;
@@ -2842,19 +2883,21 @@ function onWaitClick(ev) {
   if (act === 'ics') { track('wait_action', { action: 'ics' }); saveIcs(w); return; }
   waitAsk = null;
   track('wait_action', { action: act === 'remove-yes' ? 'remove' : act });
+  // 처리한 보류는 done에 id를 남기고, 저금·구매 기록에는 from으로 원래 보류를 잇는다(옛 백업을 합칠 때 되살아나지 않게)
+  const settle = () => { state.wait = state.wait.filter(x => x !== w); if (!state.done.includes(w.id)) state.done.push(w.id); };
   if (act === 'resist') {
-    state.wait = state.wait.filter(x => x !== w);
-    state.jar.unshift({ id: uid(), name: w.name, amount: w.amount, at: Date.now() });
+    settle();
+    state.jar.unshift({ id: uid(), name: w.name, amount: w.amount, at: Date.now(), from: w.id });
     coinDrop(b); toast(`잘 참았어요! ${krw(w.amount)}을 저금했어요.`);
   } else if (act === 'buy') {
-    state.wait = state.wait.filter(x => x !== w);
-    state.bought.unshift({ id: uid(), name: w.name, amount: w.amount, at: Date.now() });
+    settle();
+    state.bought.unshift({ id: uid(), name: w.name, amount: w.amount, at: Date.now(), from: w.id });
     toast('기다린 끝에 내린 결정이라면 괜찮아요.');
   } else if (act === 'extend') {
     w.at = Date.now(); w.until = Date.now() + 168 * 3600e3; w.ext = (w.ext || 0) + 1;
     toast('7일 더 기다려 볼게요. 캘린더에 넣어 뒀다면 새로 넣어 주세요.');
   } else if (act === 'remove-yes') {
-    state.wait = state.wait.filter(x => x !== w);
+    settle();
     toast('보류를 취소했어요.');
   }
   saveState(); keepFocus(box, renderWait);
@@ -2902,12 +2945,14 @@ let goalEditing = false;
 // 기록 옮기기 화면 상태: paste 붙여 넣기 칸을 열었는지, pending 확인을 기다리는 백업, err 형식 오류 문장
 const bk = { paste: false, pending: null, err: '' };
 const countText = s => [`보류 ${s.wait.length}개`, `참은 기록 ${s.jar.length}개`, `산 기록 ${s.bought.length}개`, ...(s.goal ? ['목표 1개'] : [])].join(' · ');
-const isEmptyState = s => !s.wait.length && !s.jar.length && !s.bought.length && !s.goal;
+const isEmptyState = s => !s.wait.length && !s.jar.length && !s.bought.length && !s.goal; // done(처리 기록)만 있으면 빈 것으로 본다
 function backupHTML() {
   const empty = isEmptyState(state), P = bk.pending;
   const ask = P ? `
       <div class="bk-ask" role="group" aria-labelledby="bk-q">
-        <p id="bk-q">백업에는 <b>${countText(P.data)}</b>가 있어요.${P.bad ? ` 형식이 맞지 않는 기록 ${P.bad}건은 빼고 가져와요.` : ''}${empty ? ' 가져올까요?' : ` 이 브라우저에도 ${countText(state)}가 있어요. 어떻게 할까요?`}</p>
+        <p id="bk-q">백업에는 <b>${countText(P.data)}</b>가 있어요.${P.badLists.length ? ` 읽을 수 없는 목록(${P.badLists.map(k => BK_LIST_NAME[k]).join('·')})은 빼고 가져와요.` : ''}${P.bad ? ` 형식이 맞지 않는 기록 ${P.bad}건은 빼고 가져와요.` : ''}${empty ? ' 가져올까요?' : ` 이 브라우저에도 ${countText(state)}가 있어요.${P.known ? ` 백업의 보류 가운데 ${P.known}개는 이 브라우저에서 이미 처리해서, 합쳐도 다시 넣지 않아요.` : ''} 어떻게 할까요?`}</p>
+        ${!empty && P.suspects.length ? `<label class="check"><input type="checkbox" id="bk-skip" checked> 이미 저금했거나 산 것 같은 보류 ${P.suspects.length}개('${esc(P.suspects[0].name)}'${P.suspects.length > 1 ? ' 등' : ''})는 빼고 합치기</label>
+        <p class="hint">이 브라우저의 저금통·구매 기록과 이름·금액이 같은 보류예요. 예전에 만든 백업이라 처리했는지 확인할 수 없어서 물어봐요.</p>` : ''}
         <div class="btns">${empty
           ? '<button class="btn btn-save btn-sm" type="button" data-j="bk-new">가져오기</button>'
           : '<button class="btn btn-save btn-sm" type="button" data-j="bk-merge">합치기</button><button class="btn btn-sm" type="button" data-j="bk-replace">백업으로 바꾸기</button>'}
@@ -2983,25 +3028,26 @@ function renderJar() {
 
 /* ── 기록 백업·옮기기 ────────────────────── */
 // 파일은 사람이 읽을 수 있는 JSON, 코드는 메신저에 붙여도 따옴표가 바뀌지 않게 JRS1. + base64url(JSON)
-const backupData = () => ({ app: 'jirumsin', kind: 'backup', v: 1, savedAt: new Date().toISOString(), wait: state.wait, jar: state.jar, bought: state.bought, goal: state.goal });
+const backupData = () => ({ app: 'jirumsin', kind: 'backup', v: 1, savedAt: new Date().toISOString(), wait: state.wait, jar: state.jar, bought: state.bought, goal: state.goal, done: state.done });
 const BK_BAD = '지름신 퇴치소 백업 형식이 아니에요. 복사한 코드나 파일 내용 전체를 넣었는지 확인해 주세요.';
 // 파일과 붙여 넣기에 같은 한도를 쓴다: 백업 내용(UTF-8) 5MB. 코드는 풀기 전 글자 수와 푼 뒤 크기를 따로 본다.
 const BK_MAX = 5e6;
 const BK_BIG = '백업이 너무 커요(5MB 넘음). 지름신 퇴치소에서 만든 백업인지 확인해 주세요.';
 const BK_LISTS = ['wait', 'jar', 'bought'];
-// 가져올 기록 한 건이 쓸 만한지 본다. 이름·금액·날짜가 맞지 않으면 그 건은 빼고, 몇 건을 뺐는지 적용 전에 알린다.
-function backupRowOk(x, kind) {
+const BK_LIST_NAME = { wait: '보류', jar: '참은 기록', bought: '산 기록' };
+// 가져올 기록 한 건이 쓸 만한지 본다. 이 앱이 만든 백업(v1)이면 id도 있어야 한다.
+function backupRowOk(x, kind, needId) {
   const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
   if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
-  if (typeof x.name !== 'string' || !x.name.trim() || (x.id != null && typeof x.id !== 'string')) return false;
-  if (!num(x.amount, 0, 1e13) || !num(x.at, Date.UTC(2020, 0, 1), Date.now() + 864e5)) return false;
+  if (!cleanStr(x.name, 60) || (needId ? !(typeof x.id === 'string' && ID_RE.test(x.id)) : x.id != null && typeof x.id !== 'string')) return false;
+  if (!num(x.amount, 0, MAX_WON) || !num(x.at, Date.UTC(2020, 0, 1), Date.now() + 864e5)) return false;
   if (kind === 'wait' && (!num(x.until, x.at, x.at + 400 * 864e5) || (x.type != null && !REC_TYPES.includes(x.type)))) return false;
   return true;
 }
 // 받아들이는 형식은 둘이다.
-// ① 이 앱이 만든 백업: { app: 'jirumsin', kind: 'backup', v: 1, wait, jar, bought, goal }
-// ② 판 표시 없는 옛 형식: localStorage의 jirumsin.v1 값을 그대로 옮긴 { wait, jar, bought, goal }. ①과 같은 규칙으로 기록을 검사한다.
-// 두 형식 모두 목록 칸이 있으면 배열이어야 하고, 아니면 통째로 거부한다.
+// ① 이 앱이 만든 백업: { app: 'jirumsin', kind: 'backup', v: 1, wait, jar, bought, goal, done }. 세 목록이 모두 배열이어야 하고 기록마다 id가 있다.
+// ② 판 표시 없는 옛 형식: localStorage의 jirumsin.v1 값을 그대로 옮긴 { wait, jar, bought, goal }. id가 없으면 내용으로 같은 id를 만든다.
+// 읽을 수 없는 목록(null·문자열 등)과 쓸 수 없는 기록은 빼되, 빼는 것을 적용 전에 확인 화면에 보여 준다.
 function parseBackup(text) {
   let t = String(text || '');
   if (t.length > Math.ceil(BK_MAX * 4 / 3) + 64) return { err: BK_BIG };
@@ -3021,56 +3067,77 @@ function parseBackup(text) {
     }
   } catch (e) { return { err: BK_BAD }; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return { err: BK_BAD };
-  if ('app' in o || 'kind' in o || 'v' in o) {
+  const v1 = 'app' in o || 'kind' in o || 'v' in o;
+  if (v1) {
     if (o.app !== 'jirumsin' || o.kind !== 'backup') return { err: BK_BAD };
     if (Number.isInteger(o.v) && o.v > 1) return { err: '이 앱보다 새 버전에서 만든 백업이라 읽을 수 없어요. 페이지를 새로 고친 뒤 다시 해 주세요.' };
     if (o.v !== 1) return { err: '알 수 없는 백업 버전이에요. 지름신 퇴치소에서 만든 백업인지 확인해 주세요.' };
-  }
-  if (BK_LISTS.some(k => k in o && o[k] != null && !Array.isArray(o[k]))) return { err: BK_BAD };
-  if (!BK_LISTS.some(k => Array.isArray(o[k])) && !o.goal) return { err: BK_BAD };
-  let bad = 0;
-  const pick = {};
+  } else if (!BK_LISTS.some(k => k in o) && !o.goal) return { err: BK_BAD };
+  const badLists = BK_LISTS.filter(k => (v1 || k in o) && !Array.isArray(o[k]));
+  const pick = {}, given = {};
   for (const k of BK_LISTS) {
     const list = Array.isArray(o[k]) ? o[k] : [];
-    const ok = list.filter(x => backupRowOk(x, k));
-    bad += list.length - ok.length;
-    pick[k] = ok;
+    given[k] = list.length;
+    pick[k] = list.filter(x => backupRowOk(x, k, v1));
   }
   pick.goal = o.goal == null ? null : o.goal;
+  pick.done = o.done;
   const data = cleanState(pick);
+  // 실제로 남은 건수로 센다(검사를 지나도 정리 단계에서 빠지는 기록까지 포함)
+  let bad = BK_LISTS.reduce((s, k) => s + given[k] - data[k].length, 0);
   if (o.goal != null && !data.goal) bad++;
-  if (isEmptyState(data)) return { err: bad ? `형식이 맞지 않는 기록 ${bad}건뿐이라 가져올 게 없어요.` : '백업에 옮길 기록이 없어요.' };
-  return { data, bad };
+  if (isEmptyState(data)) return { err: bad || badLists.length ? `형식이 맞지 않는 기록${bad ? ` ${bad}건` : ''}뿐이라 가져올 게 없어요.` : '백업에 옮길 기록이 없어요.' };
+  return { data, bad, badLists };
+}
+// 처리한 보류 id: done 목록과, 보류에서 생긴 저금·구매 기록의 from
+const resolvedIds = s => new Set([...(s.done || []), ...s.jar.map(x => x.from), ...s.bought.map(x => x.from)].filter(Boolean));
+// 처리 기록(done·from)이 생기기 전의 옛 기록과 견줄 때: 이 브라우저에 이름·금액이 같고 그 뒤에 생긴 저금·구매 기록이 있으면
+// 이미 처리한 보류일 수 있다. 확인할 수 없으니 확인 화면에서 사용자가 빼도록 한다.
+function suspectWaits(cur, add) {
+  const res = resolvedIds(cur), have = new Set(cur.wait.map(w => w.id)), recs = [...cur.jar, ...cur.bought].filter(r => !r.from);
+  return add.wait.filter(w => !have.has(w.id) && !res.has(w.id) && recs.some(r => r.name === w.name && r.amount === w.amount && r.at >= w.at));
 }
 // 같은 id는 같은 기록이다. 보류는 더 많이 연장했거나(ext), 같으면 더 늦게 끝나는 쪽을 최신으로 본다.
-function mergeState(cur, add) {
+// 어느 한쪽에서 이미 처리한 보류는 되살리지 않는다.
+function mergeState(cur, add, skip = []) {
   const newer = (p, q) => (q.ext || 0) > (p.ext || 0) || ((q.ext || 0) === (p.ext || 0) && q.until > p.until);
-  let updated = 0;
+  const curRes = resolvedIds(cur), addRes = resolvedIds(add), skipSet = new Set(skip);
+  const n = { added: 0, updated: 0, kept: 0, closed: 0 };
   const byId = (a, b, kind) => {
-    const map = new Map(a.map(x => [x.id, x]));
+    const map = new Map();
+    for (const x of a) {
+      if (kind === 'wait' && addRes.has(x.id)) { n.closed++; continue; }
+      map.set(x.id, x);
+    }
     for (const x of b) {
+      if (kind === 'wait' && (curRes.has(x.id) || skipSet.has(x.id))) { if (!map.has(x.id)) n.kept++; continue; }
       const had = map.get(x.id);
-      if (!had) map.set(x.id, x);
-      else if (kind === 'wait' && newer(had, x)) { map.set(x.id, x); updated++; }
+      if (!had) { map.set(x.id, x); n.added++; }
+      else if (kind === 'wait' && newer(had, x)) { map.set(x.id, x); n.updated++; }
     }
     return [...map.values()].sort((p, q) => q.at - p.at);
   };
-  const out = { wait: byId(cur.wait, add.wait, 'wait'), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal };
-  out.updated = updated;
-  return out;
+  const out = { wait: byId(cur.wait, add.wait, 'wait'), jar: byId(cur.jar, add.jar), bought: byId(cur.bought, add.bought), goal: cur.goal || add.goal,
+    done: [...new Set([...cur.done, ...add.done, ...skipSet])] };
+  return { state: out, ...n };
 }
 function applyBackup(p, how) {
-  const before = state, merged = how === 'merge' ? mergeState(state, p.data) : null;
-  if (merged) { const { updated, ...rest } = merged; state = rest; } else state = p.data;
+  let merged = null;
+  if (how === 'merge') {
+    const box = $('#bk-skip'), skip = box && box.checked ? p.suspects.map(w => w.id) : [];
+    merged = mergeState(state, p.data, skip);
+    state = merged.state;
+  } else state = p.data;
   bk.pending = null; bk.paste = false; bk.err = '';
   jarAsk = null; waitAsk = null;
   track('backup', { action: 'import', how });
   saveState(); renderJar(); renderDue();
-  const added = BK_LISTS.reduce((s, k) => s + state[k].length - (merged ? before[k].length : 0), 0);
   const parts = [];
   if (merged) {
-    if (added) parts.push(`새 기록 ${added}개를 더했어요`);
+    if (merged.added) parts.push(`새 기록 ${merged.added}개를 더했어요`);
     if (merged.updated) parts.push(`보류 ${merged.updated}개를 백업의 새 종료 시각으로 맞췄어요`);
+    if (merged.kept) parts.push(`이미 처리한 보류 ${merged.kept}개는 다시 넣지 않았어요`);
+    if (merged.closed) parts.push(`다른 기기에서 처리한 보류 ${merged.closed}개를 정리했어요`);
   }
   const msg = !merged ? `백업을 가져왔어요. ${countText(state)}예요.` : parts.length ? `백업을 합쳤어요. ${parts.join('. ')}.` : '백업을 합쳤어요. 이미 다 있는 기록이라 바뀐 건 없어요.';
   toast(msg); say(msg);
@@ -3080,8 +3147,11 @@ function takeBackup(text) {
   const r = parseBackup(text);
   if (r.err) { bk.err = r.err; bk.pending = null; renderJar(); const ta = $('#bk-text'); (ta || $('[data-j="bk-open"]')).focus(); return; }
   bk.err = '';
-  // 이 브라우저에 기록이 없고 뺄 건도 없으면 덮어쓸 것이 없으니 바로 가져온다
-  if (isEmptyState(state) && !r.bad) { applyBackup(r, 'new'); return; }
+  r.suspects = suspectWaits(state, r.data);
+  const res = resolvedIds(state);
+  r.known = r.data.wait.filter(w => res.has(w.id)).length;
+  // 이 브라우저에 기록이 없고 뺄 것도 없으면 덮어쓸 것이 없으니 바로 가져온다
+  if (isEmptyState(state) && !r.bad && !r.badLists.length) { applyBackup(r, 'new'); return; }
   bk.pending = r;
   renderJar();
   $(isEmptyState(state) ? '[data-j="bk-new"]' : '[data-j="bk-merge"]').focus();
@@ -3191,7 +3261,7 @@ function start() {
   $('#type-hint').addEventListener('click', ev => {
     const b = ev.target.closest('[data-type]');
     if (!b) return;
-    const r = $(`input[name="type"][value="${b.dataset.type}"]`);
+    const r = $(`#type-seg input[value="${b.dataset.type}"]`);
     r.checked = true;
     priceOk = null;
     markStale({ target: r }); // 코드로 바꾼 선택은 change가 오지 않으니 직접 알린다
@@ -3227,6 +3297,7 @@ function start() {
     const a = current, act = b.dataset.act;
     // 신고서를 비운 뒤의 이전 결과로는 새로 기록하지 않는다(되돌리기·복사·이미지는 그대로 된다)
     if (a.retired && ['resist', 'hold', 'buy', 'bought'].includes(act)) { toast('새 신고서를 쓰는 중이에요. 이 결과로 기록하려면 다시 분석해 주세요.'); return; }
+    if (['resist', 'hold', 'bought'].includes(act) && saveAmount(a) > MAX_WON) { toast('1조 원이 넘는 금액은 저금통과 보류함에 기록할 수 없어요.'); return; }
     if (act === 'resist' || act === 'hold' || act === 'bought') track('decide', { action: act });
     else if (act === 'copy' || act === 'card') track('share', { how: act });
     else if (act === 'mine') track('shared_mine');
@@ -3347,12 +3418,16 @@ function start() {
 }
 // 받은 공유 링크로 분석을 그린다. 보낸 사람의 시급은 없으니 최저임금으로 계산하고, 결정 기록·통계의 '분석'으로는 세지 않는다.
 function openShared(x) {
-  if (!x || x.bad) { setTimeout(() => toast('공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.'), 300); return false; }
+  if (!x || x.bad) {
+    const msg = x && x.why === 'amount' ? '링크에 담긴 금액이 앱이 계산할 수 있는 한도(1조 원)를 넘어서 열 수 없어요.' : '공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.';
+    setTimeout(() => toast(msg), 300);
+    return false;
+  }
   fillForm(x, 'link');
   const inp = { item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN };
   if (x.usesM) inp.usesM = x.usesM;
   const a = analyzeLocal(inp);
-  a.example = true; a.shared = { score: x.score, why: x.why };
+  a.example = true; a.shared = { score: x.score, why: x.why, ver: x.ver };
   renderResult(a, 'shared');
   track('open_shared', { cat: a.type, item: a.entryId || 'other', verdict: a.level.key });
   return true;
@@ -3371,7 +3446,12 @@ function retireResult() {
   if (ai.ctl) ai.ctl.abort();
   if (ai.chatCtl) ai.chatCtl.abort();
   setStatus('stale');
-  $$('#actions [data-act="resist"], #actions [data-act="hold"], #actions [data-act="buy"], #actions select, #buy-panel button, #buy-panel input').forEach(el => { el.disabled = true; });
+  lockDecisions(a);
+}
+// 이전 결과의 결정 버튼·구매 점검·담판 입력을 끈다. render.js의 renderActions가 다시 그린 뒤에도 부른다.
+function lockDecisions(a) {
+  if (!a || !a.retired) return;
+  $$('#actions [data-act="resist"], #actions [data-act="hold"], #actions [data-act="buy"], #actions select, #buy-panel button, #buy-panel input, #chat-in, #chat-go').forEach(el => { el.disabled = true; });
   const panel = $('#buy-panel');
   if (panel) panel.hidden = true;
 }
