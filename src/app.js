@@ -176,8 +176,10 @@ const priceBand = won => won < 3e4 ? 'under3' : won < 1e5 ? '3to10' : won < 5e5 
 /* ── 결과 공유 링크 ─────────────────────────
    받은 사람이 링크를 열면 같은 신고서로 바로 분석이 나오게, 입력을 주소의 # 뒤(#s=)에 짧게 담는다.
    # 뒤는 브라우저가 서버로 보내지 않는다. 받는 쪽에서는 Umami 스크립트(defer)가 주소를 읽기 전에 지운다.
-   담는 것: 품목 이름, 적은 가격(비웠으면 비운 채로), 고른 종류, 이유, 시기, 비슷한 것 보유 여부, 보낸 사람의 충동 지수.
-   담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다. */
+   2판 [2, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유(0/1), 보낸 쪽 충동 지수, 월 이용 횟수(구독, 0=기본), 차이 원인]
+   1판 [1, 품목, 가격, 종류, 이유, 시기, 비슷한 것 보유, 충동 지수]도 계속 연다(이미 퍼진 링크).
+   담지 않는 것: 시급. 받은 쪽은 노동 시간을 최저임금으로 다시 계산한다.
+   차이 원인: 'w' 보낸 쪽 시급 때문에 점수가 달랐음 · 'c' Claude 정밀 분석이 반영된 결과 · '' 없음 */
 const SHARE_R = ['sale', 'everyone', 'stress', 'reward', 'limited', 'sns', 'upgrade', 'rising', 'need', 'gift']; // 순서를 바꾸면 옛 링크가 깨진다
 const b64u = {
   enc: s => { let bin = ''; new TextEncoder().encode(s).forEach(b => { bin += String.fromCharCode(b); }); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
@@ -187,32 +189,55 @@ const b64u = {
     return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
   },
 };
+// 가격을 링크에 담는 방식. 지금은 정확한 원 단위 정수(0은 미입력)다. 구간으로 바꾸려면 여기만 고치고 판 번호를 올린다.
+const SHARE_PRICE = {
+  enc: won => (won && won > 0 ? Math.round(won) : 0),
+  // 판마다 읽는 법. 잘못된 값이면 undefined, 미입력이면 null
+  dec: (v, ver) => (Number.isInteger(v) && v >= 0 && v <= 1e13 ? (v || null) : undefined),
+};
 function shareCode(a) {
-  const inp = a.input;
+  const inp = a.input, usedAI = Object.values(a.ai || {}).some(Boolean);
   const r = SHARE_R.map((k, i) => inp.reasons.includes(k) ? i.toString(36) : '').join('');
-  return b64u.enc(JSON.stringify([1, inp.item.slice(0, 60), inp.price || 0, inp.type || 'auto', r, inp.since || 'days', inp.similar ? 1 : 0, a.score]));
+  // Claude가 가격이나 종류를 바꿨다면 화면에 보인 값을 넘긴다(받은 쪽은 앱 통계로 다시 계산한다)
+  const price = usedAI && a.priceSource === 'ai' ? a.price : inp.price;
+  const type = usedAI && a.type !== classify(inp.item, inp.type || 'auto').type ? a.type : inp.type || 'auto';
+  let why = usedAI ? 'c' : '';
+  if (!why && (inp.wage || WAGE_MIN) !== WAGE_MIN && analyzeLocal({ ...inp, wage: WAGE_MIN }).score !== a.score) why = 'w';
+  const uses = a.type === 'sub' && inp.usesM ? clamp(Math.round(inp.usesM), 1, 60) : 0;
+  return b64u.enc(JSON.stringify([2, inp.item.slice(0, 60), SHARE_PRICE.enc(price), type, r, inp.since || 'days', inp.similar ? 1 : 0, a.score, uses, why]));
 }
 const shareLink = a => `${APP_URL}?utm_source=result_link#s=${shareCode(a)}`;
-// 링크 글자를 믿지 않고 하나씩 검사한다. 하나라도 어긋나면 null을 돌려주고 예시 화면으로 연다.
+// 첫 진입과 같은 탭의 주소 바뀜이 같은 규칙으로 #s= 값을 꺼낸다(& 뒤는 버린다)
+const hashShareCode = hash => { const m = /^#s=([^&]*)/.exec(hash || ''); return m ? m[1] : null; };
+// 링크 글자를 믿지 않고 필드마다 타입과 범위를 검사한다. 하나라도 어긋나면 null(깨진 링크)로 본다.
 function readShareCode(code) {
   try {
     if (!/^[A-Za-z0-9_-]{8,800}$/.test(code)) return null;
     const v = JSON.parse(b64u.dec(code));
-    if (!Array.isArray(v) || v[0] !== 1) return null;
-    const item = cleanStr(v[1], 60), price = cleanNum(v[2], 0, 1e13), type = String(v[3]), since = String(v[5]);
-    if (!item || !TYPES.some(([t]) => t === type) || !SINCE.some(([s]) => s === since)) return null;
-    const reasons = [...new Set(String(v[4] || '').split('').map(ch => SHARE_R[parseInt(ch, 36)]).filter(Boolean))];
-    const score = cleanNum(v[7], 0, 100);
-    return { item, price: price ? Math.round(price) : null, type, reasons, since, similar: v[6] === 1, score: score == null ? null : Math.round(score) };
+    if (!Array.isArray(v) || !((v[0] === 1 && v.length === 8) || (v[0] === 2 && v.length === 10))) return null;
+    const ver = v[0];
+    if (typeof v[1] !== 'string' || typeof v[3] !== 'string' || typeof v[4] !== 'string' || typeof v[5] !== 'string') return null;
+    const item = cleanStr(v[1], 60), price = SHARE_PRICE.dec(v[2], ver), type = v[3], since = v[5];
+    if (!item || price === undefined || !TYPES.some(([t]) => t === type) || !SINCE.some(([s]) => s === since)) return null;
+    if (!/^[0-9a-z]*$/.test(v[4]) || [...v[4]].some(ch => parseInt(ch, 36) >= SHARE_R.length)) return null;
+    if (v[6] !== 0 && v[6] !== 1) return null;
+    if (v[7] !== null && !(Number.isInteger(v[7]) && v[7] >= 0 && v[7] <= 100)) return null;
+    let usesM = null, why = '';
+    if (ver === 2) {
+      if (!(Number.isInteger(v[8]) && v[8] >= 0 && v[8] <= 60) || !['', 'c', 'w'].includes(v[9])) return null;
+      usesM = v[8] || null; why = v[9];
+    }
+    const reasons = [...new Set([...v[4]].map(ch => SHARE_R[parseInt(ch, 36)]))];
+    return { item, price, type, reasons, since, similar: v[6] === 1, score: v[7], usesM, why };
   } catch (e) { return null; }
 }
 const SHARED = (() => {
-  let m = null;
-  try { m = /^#s=([^&]*)/.exec(location.hash); } catch (e) { return null; }
-  if (!m) return null;
+  let code = null;
+  try { code = hashShareCode(location.hash); } catch (e) { return null; }
+  if (code == null) return null;
   // 받은 사람의 방문 기록과 통계에 품목 이름이 남지 않게 주소에서 바로 지운다
   try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 막힌 iframe이면 그대로 둔다 */ }
-  return readShareCode(m[1]) || { bad: true };
+  return readShareCode(code) || { bad: true };
 })();
 // '결과 복사' 글의 끝 주소를 이 결과를 그대로 여는 링크로 바꾼다(문구는 render.js의 summaryText)
 function shareText(a) {
@@ -909,8 +934,8 @@ function start() {
   });
   window.addEventListener('hashchange', () => {
     // 이미 열린 탭에 공유 링크를 붙여 넣으면 새로 읽지 않고 주소 뒤만 바뀌니 여기서도 받는다
-    if (/^#s=/.test(location.hash)) {
-      const code = location.hash.slice(3);
+    const code = hashShareCode(location.hash);
+    if (code != null) {
       try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 그대로 둔다 */ }
       showView('analyze');
       if (openShared(readShareCode(code) || { bad: true })) showSharedResult();
@@ -941,8 +966,10 @@ function start() {
 function openShared(x) {
   if (!x || x.bad) { setTimeout(() => toast('공유 링크를 읽지 못했어요. 링크가 중간에 잘리지 않았는지 확인해 주세요.'), 300); return false; }
   fillForm(x, 'link');
-  const a = analyzeLocal({ item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN });
-  a.example = true; a.shared = { score: x.score };
+  const inp = { item: x.item, price: x.price, type: x.type, reasons: x.reasons, since: x.since, similar: x.similar, wage: WAGE_MIN };
+  if (x.usesM) inp.usesM = x.usesM;
+  const a = analyzeLocal(inp);
+  a.example = true; a.shared = { score: x.score, why: x.why };
   renderResult(a, 'shared');
   track('open_shared', { cat: a.type, item: a.entryId || 'other', verdict: a.level.key });
   return true;

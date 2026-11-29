@@ -8,7 +8,9 @@ function initAI() {
   Promise.resolve(use).catch(() => null).then(fn => {
     ai.fn = typeof fn === 'function' ? fn : null;
     updateAIControls();
-    if (current && $('#status') && /기본 추정|통계/.test($('#status').textContent)) setStatus(current.example ? 'example' : 'local');
+    // Claude를 쓸 수 있는지 알게 되면 기본 안내(local·example)만 다시 쓴다. 친구 결과·이전 결과 안내는 그대로 둔다.
+    const st = $('#status');
+    if (current && st && ['local', 'example'].includes(st.dataset.kind)) setStatus(current.example ? 'example' : 'local');
   });
 }
 const aiOn = () => !!ai.fn && !ai.blocked && !!$('#ai-on') && $('#ai-on').checked;
@@ -33,14 +35,22 @@ function setStatus(kind, info, retry) {
     'ai-off': '<span class="grow">Claude를 쓸 수 없어서 기본 추정으로 보여 드려요.</span>',
     'ai-empty': '<span class="grow">Claude의 답을 읽지 못해서 기본 추정으로 보여 드려요.</span><button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>',
     'ai-error': `<span class="grow">${esc(info)}</span>${retry ? '<button class="btn btn-sm" type="button" data-act="retry">다시 시도</button>' : ''}`,
-    // 받은 공유 링크로 연 결과. 시급은 링크에 없어서 노동 시간이 보낸 사람 화면과 다를 수 있다.
-    shared: `<span class="flag">친구 결과</span><span class="grow">친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.${a.shared && a.shared.score != null && a.shared.score !== a.score ? ` 그래서 충동 지수가 친구 화면(${a.shared.score}점)과 조금 달라요.` : ''}</span><button class="btn btn-sm" type="button" data-act="mine">내 것도 따져 보기</button>`,
+    // 받은 공유 링크로 연 결과. 시급과 Claude 분석은 링크에 없으니, 점수가 다르면 보낸 쪽이 알려 준 실제 원인으로 설명한다.
+    shared: `<span class="flag">친구 결과</span><span class="grow">${sharedNote(a)}</span><button class="btn btn-sm" type="button" data-act="mine">내 것도 따져 보기</button>`,
     stale: `<span class="flag">이전 결과</span><span class="grow">신고서를 고쳤어요. '지름신 퇴치하기'를 다시 누르면 고친 내용으로 분석해요.</span>`,
   };
   el.dataset.kind = T[kind] ? kind : 'local';
   el.innerHTML = T[kind] || T.local;
 }
 
+function sharedNote(a) {
+  const sh = a.shared || {}, diff = sh.score != null && sh.score !== a.score;
+  let t = '친구가 따져 본 결과예요. 시급은 링크에 담기지 않아서 노동 시간은 최저임금으로 계산했어요.';
+  if (sh.why === 'c') t += ` 친구 화면은 Claude 정밀 분석${diff ? `(충동 지수 ${sh.score}점)` : ''}을 거친 결과였는데, 링크에는 그 분석이 담기지 않아 앱에 담긴 통계로 다시 계산했어요.`;
+  else if (diff && sh.why === 'w') t += ` 친구는 자기 시급으로 계산해서 충동 지수가 친구 화면(${sh.score}점)과 달라요.`;
+  else if (diff) t += ` 친구 화면의 충동 지수는 ${sh.score}점이었어요. 그 뒤 앱의 통계가 바뀌어 조금 다를 수 있어요.`;
+  return t;
+}
 function aiPrompt(a) {
   const inp = a.input;
   const price = inp.price ? `${comma(inp.price)}원${inp.type === 'sub' ? ' (월 요금)' : inp.type === 'invest' ? ' (투자 금액)' : ''}` : '입력 안 함';
