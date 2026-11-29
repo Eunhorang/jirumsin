@@ -390,7 +390,7 @@ function markStale(ev) {
 }
 function analyze(inp, opts = {}) {
   if (ai.ctl) ai.ctl.abort();
-  if (ai.chatCtl) ai.chatCtl.abort();
+  if (ai.chatCtl) { ai.chatCtl.abort(); ai.chatCtl = null; ai.chatBusy = false; } // 늦게 끝나는 이전 담판이 새 결과를 막지 않게
   const a = analyzeLocal(inp);
   a.example = !!opts.example;
   renderResult(a, opts.example ? 'example' : 'local');
@@ -1083,7 +1083,7 @@ function retireResult() {
   if (!a || a.retired) return;
   a.retired = true;
   if (ai.ctl) ai.ctl.abort();
-  if (ai.chatCtl) ai.chatCtl.abort();
+  if (ai.chatCtl) { ai.chatCtl.abort(); ai.chatCtl = null; ai.chatBusy = false; } // 늦게 끝나는 이전 담판이 새 결과를 막지 않게
   setStatus('stale');
   lockDecisions(a);
 }
